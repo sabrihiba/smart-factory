@@ -2,7 +2,7 @@ from shared.config import BASE_DIR, settings
 
 
 def test_application_name():
-    assert settings.APP_NAME == "Z2H SmartFactory AI"
+    assert settings.APP_NAME == "smart-factory"
 
 
 def test_environment():
