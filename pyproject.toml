@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smart-factory"
+version = "0.1.0"
+description = "Intelligent multi-agent industrial production system"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+
+authors = [
+    {name = "Hiba Sabri"},
+    {name = "Houssam Akodad"},
+    {name = "Zakaria El Achab"}
+]
+
+dependencies = [
+    "pydantic>=2,<3",
+    "python-dotenv>=1,<2"
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8,<10",
+    "pytest-cov>=5,<8",
+    "ruff>=0.9,<1"
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = [
+    "agents*",
+    "orchestration*",
+    "negotiation*",
+    "simulation*",
+    "models*",
+    "ml_service*",
+    "optimization*",
+    "backend*",
+    "mlops*",
+    "shared*"
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
