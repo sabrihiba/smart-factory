@@ -1,0 +1,133 @@
+# Smart Factory — System Architecture
+
+## Overview
+
+Smart Factory is an intelligent multi-agent system designed to supervise a simulated industrial production line, detect anomalies and coordinate dynamic production decisions.
+
+## Architecture Components
+
+### Industrial Simulation
+
+Responsible: Houssam Akodad.
+
+Simulates industrial machines, production operations, orders and sensor readings using SimPy.
+
+### Supervision Agent
+
+Responsible: Houssam Akodad.
+
+Processes sensor readings and uses a supervised machine learning model to classify machine conditions as Normal, Warning or Critical.
+
+### Planning Agent
+
+Responsible: Zakaria El Achab.
+
+Uses optimization techniques to generate production schedules and propose dynamic replanning solutions.
+
+### Resource Agent
+
+Responsible: Zakaria El Achab.
+
+Evaluates machine availability, operation compatibility, capacity and resource allocation constraints.
+
+### Coordinator Agent
+
+Responsible: Hiba Sabri.
+
+Orchestrates specialized agents, manages negotiations, evaluates proposals and coordinates validated production decisions.
+
+The coordinator will use LangGraph and structured LLM outputs.
+
+## Communication Architecture
+
+All agents exchange standardized data using shared Pydantic schemas and Python interfaces.
+
+The communication contracts are defined in:
+
+- `shared/enums.py`
+- `shared/schemas/`
+- `shared/interfaces.py`
+
+## Agent Interoperability
+
+The system will progressively integrate two standardized
+protocols to improve interoperability between agents,
+tools and industrial services.
+
+### Model Context Protocol (MCP)
+
+MCP will allow the coordinator agent to access
+industrial tools and contextual information.
+
+Planned MCP tools:
+
+- Retrieve machine status.
+- Retrieve sensor readings.
+- Retrieve the current production schedule.
+- Retrieve available machines.
+- Retrieve anomaly history.
+
+The initial MCP server will expose read-only tools.
+Production modifications will remain subject to
+deterministic validation and approval policies.
+
+### Agent-to-Agent Protocol (A2A)
+
+A2A will enable standardized communication between
+independently deployed agents.
+
+Planned capabilities:
+
+- Agent Cards.
+- Agent capability discovery.
+- Structured message exchange.
+- Remote task execution.
+- Task status management.
+- Exchange of proposals and results.
+
+### Integration Strategy
+
+LangGraph will remain responsible for workflow
+orchestration, negotiation and decision-making.
+
+MCP will provide access to tools and contextual data.
+
+A2A will provide communication between distributed
+agents.
+
+Existing Pydantic schemas and Python interfaces
+will remain the foundation of the business contracts.
+
+Protocol adapters will be implemented progressively
+without rewriting the internal logic of the agents.
+
+## Decision Workflow
+
+1. Collect industrial sensor readings.
+2. Classify machine conditions.
+3. Generate a supervision alert.
+4. Analyze the situation.
+5. Request proposals from specialized agents.
+6. Evaluate and negotiate proposals.
+7. Validate industrial constraints.
+8. Request human approval when required.
+9. Apply the validated decision to the simulated production system.
+10. Record the results.
+
+## Infrastructure
+
+The planned infrastructure includes FastAPI, PostgreSQL, MLflow, Docker Compose, GitHub Actions, Prometheus, Grafana and a Linux cloud virtual machine.
+
+## Safety Principles
+
+LLM outputs must not override deterministic industrial constraints.
+
+Critical decisions must follow predefined validation and approval policies.
+
+The system operates on a simulated production environment and is not intended to control real industrial equipment directly.
+
+## Architecture Status
+
+Initial architecture and communication contracts.
+
+Dataset features, machine configurations, production capacities and deployment infrastructure remain subject to team validation.

@@ -6,11 +6,7 @@ def test_application_name():
 
 
 def test_environment():
-    assert settings.APP_ENV in [
-        "development",
-        "testing",
-        "production"
-    ]
+    assert settings.APP_ENV in ["development", "testing", "production"]
 
 
 def test_project_root():
