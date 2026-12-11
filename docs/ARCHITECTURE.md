@@ -156,3 +156,38 @@ Normal conditions are handled without LLM calls.
 
 Future versions will integrate Tool Calling, MCP,
 LangGraph orchestration and A2A communication.
+
+## Coordinator Tool Calling
+
+The coordinator uses LangChain tools to retrieve
+industrial context dynamically.
+
+Available tools:
+
+- get_machine_status
+- get_sensor_readings
+- get_available_machines
+- get_compatible_machines
+- get_current_schedule
+
+The tool-enabled coordinator extends the existing
+LLM coordinator and preserves deterministic
+decision policies.
+
+The current implementation includes:
+
+- Dynamic tool selection.
+- Structured tool arguments.
+- Tool execution and result handling.
+- Bounded tool-calling iterations.
+- Error handling.
+- Structured final analysis.
+- Rule-based fallback.
+
+All current tools are read-only.
+
+Industrial context is temporarily provided by
+local simulated data.
+
+Future versions will expose industrial tools
+through MCP and integrate real industrial services.
