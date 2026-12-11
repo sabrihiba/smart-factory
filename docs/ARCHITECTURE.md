@@ -191,3 +191,31 @@ local simulated data.
 
 Future versions will expose industrial tools
 through MCP and integrate real industrial services.
+
+## MCP Integration
+
+The coordinator supports industrial tool discovery
+and execution through the Model Context Protocol.
+
+The MCP integration includes:
+
+- A dedicated MCP server.
+- An MCP client.
+- Dynamic tool discovery.
+- Structured tool arguments.
+- Read-only industrial tools.
+- Tool authorization.
+- Error handling.
+- Integration with the Gemini coordinator.
+- Automated integration tests.
+
+The current transport is stdio.
+
+Industrial data is temporarily provided by a
+simulated context.
+
+Existing industrial tool logic is reused through
+protocol adapters.
+
+Future deployment will introduce Streamable HTTP
+and appropriate network security controls.

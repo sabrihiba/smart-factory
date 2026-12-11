@@ -19,7 +19,8 @@ dependencies = [
     "pydantic>=2,<3",
     "python-dotenv>=1,<2",
     "langchain-core>=1,<2",
-    "langchain-google-genai>=4,<5"
+    "langchain-google-genai>=4,<5",
+    "mcp>=1.28,<2"
 ]
 
 [project.optional-dependencies]
@@ -41,6 +42,7 @@ include = [
     "optimization*",
     "backend*",
     "mlops*",
+    "integrations*",
     "shared*"
 ]
 
