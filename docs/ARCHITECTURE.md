@@ -219,3 +219,36 @@ protocol adapters.
 
 Future deployment will introduce Streamable HTTP
 and appropriate network security controls.
+
+## Mock Specialized Agents
+
+Temporary specialized agents are implemented
+to support independent coordinator development.
+
+The mock agents include:
+
+- MockSupervisionAgent
+- MockPlanningAgent
+- MockResourceAgent
+
+All mock agents follow the shared Python interfaces
+and Pydantic business contracts.
+
+The supervision mock returns predefined classifications.
+
+The planning mock proposes compatible alternative
+machine allocations.
+
+The resource mock proposes candidate resources
+and validates basic allocation constraints.
+
+These implementations are intended for development
+and testing purposes only.
+
+They do not provide real machine learning inference
+or complete industrial scheduling optimization.
+
+The mock agents will be replaced progressively
+by the real specialized agents.
+
+Dependency injection will facilitate this replacement.  
