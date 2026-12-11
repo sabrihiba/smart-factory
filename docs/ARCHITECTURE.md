@@ -131,3 +131,28 @@ The system operates on a simulated production environment and is not intended to
 Initial architecture and communication contracts.
 
 Dataset features, machine configurations, production capacities and deployment infrastructure remain subject to team validation.
+
+## LLM Coordinator Integration
+
+The coordinator uses LangChain to communicate with
+a configurable Large Language Model.
+
+The initial provider is Google Gemini.
+
+The LLM integration includes:
+
+- Centralized model configuration.
+- System prompts.
+- Structured outputs using Pydantic.
+- Industrial anomaly analysis.
+- Deterministic decision validation.
+- Rule-based fallback.
+- Automated tests using mock LLM responses.
+
+The LLM provides advisory analysis and does not
+directly execute production actions.
+
+Normal conditions are handled without LLM calls.
+
+Future versions will integrate Tool Calling, MCP,
+LangGraph orchestration and A2A communication.
