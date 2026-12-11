@@ -92,6 +92,21 @@ to the coordinator agent.
 Tool inputs and outputs must respect the relevant
 shared schemas.
 
+### Implemented MCP Tools
+
+- get_machine_status(machine_id: str)
+- get_sensor_readings(machine_id: str)
+- get_available_machines()
+- get_compatible_machines(operation_type: str)
+- get_current_schedule()
+
+All tools are read-only.
+
+The MCP server reuses existing industrial schemas
+and tool implementations.
+
+The initial transport is stdio.
+
 ### A2A Integration
 
 A2A messages and tasks will transport structured
