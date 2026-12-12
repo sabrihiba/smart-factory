@@ -171,9 +171,9 @@ Avec les valeurs Gemini configurées dans le `.env` local, exécute
 ou `python -m examples.mcp_agent_demo` avec le Python du projet. Pour observer
 les fragments de la réponse Gemini, lance `python -m examples.llm_demo`.
 
-Les sessions MCP restent ouvertes pour une opération à la fois.
-Le transport Streamable HTTP, la réutilisation des sessions et le contexte
-industriel partagé relèvent de la phase B.
+La phase B prolonge cette architecture avec la réutilisation des sessions,
+Streamable HTTP et le contexte industriel partagé. Voir le
+[guide MCP](02_MCP_REFACTORING.md).
 
 ## Exercices et questions de soutenance
 

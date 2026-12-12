@@ -105,7 +105,12 @@ All tools are read-only.
 The MCP server reuses existing industrial schemas
 and tool implementations.
 
-The initial transport is stdio.
+The local transports are `stdio` and Streamable HTTP. Tool outputs retain
+their business fields. MCP results also carry `_meta.smart_factory_context`
+with the snapshot's `revision` and its UTC `captured_at` time. This is
+transport metadata and is separate from the shared Pydantic business schemas.
+The coordinator rejects missing, stale or mismatched context metadata
+before using an MCP result in an advisory analysis.
 
 ### A2A Integration
 

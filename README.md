@@ -9,13 +9,26 @@ dependencies installed.
 .\.venv\Scripts\python.exe -m examples.langgraph_demo --severity critical
 ```
 
-These two demonstrations run locally without Gemini credentials. To try the
-asynchronous Gemini coordinator, configure the `LLM_*` values described in
+These two demonstrations run locally without Gemini credentials. The MCP client
+uses `stdio` by default. To try Streamable HTTP, start the server in one terminal:
+
+```powershell
+.\.venv\Scripts\python.exe -m integrations.mcp.server --transport streamable-http
+```
+
+In a second terminal, run the client against the local endpoint:
+
+```powershell
+.\.venv\Scripts\python.exe -m examples.mcp_client_demo --url http://127.0.0.1:8002/mcp
+```
+
+To try the asynchronous Gemini coordinator, configure the `LLM_*` values described in
 `.env.example` in your local `.env` and run:
 
 ```powershell
 .\.venv\Scripts\python.exe -m examples.llm_agent_demo
 ```
 
-See the [learning roadmap](docs/learning/LEARNING_ROADMAP.md) and the
-[async coordinator guide](docs/learning/01_ASYNC_ARCHITECTURE.md).
+See the [learning roadmap](docs/learning/LEARNING_ROADMAP.md), the
+[async coordinator guide](docs/learning/01_ASYNC_ARCHITECTURE.md), and the
+[MCP session and context guide](docs/learning/02_MCP_REFACTORING.md).
