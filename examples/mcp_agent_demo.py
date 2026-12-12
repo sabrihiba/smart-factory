@@ -1,7 +1,9 @@
+import argparse
 import asyncio
 import logging
 
 from agents.coordinator.mcp_agent import MCPCoordinatorAgent
+from integrations.mcp.client import IndustrialMCPClient
 from shared.enums import Severity
 from shared.schemas import AnomalyAlert, SensorReading
 
@@ -9,6 +11,13 @@ from shared.schemas import AnomalyAlert, SensorReading
 async def main():
 
     logging.basicConfig(level=logging.INFO)
+    parser = argparse.ArgumentParser(
+        description="Run the MCP-enabled Gemini coordinator."
+    )
+    parser.add_argument(
+        "--url", help="Connect to a running Streamable HTTP MCP endpoint."
+    )
+    args = parser.parse_args()
 
     reading = SensorReading(
         machine_id="M2",
@@ -30,7 +39,8 @@ async def main():
         model_version="demo-v1",
     )
 
-    async with MCPCoordinatorAgent() as agent:
+    client = IndustrialMCPClient(url=args.url)
+    async with MCPCoordinatorAgent(mcp_client=client) as agent:
         print(f"Agent: {agent.name}")
         print("\n=== COORDINATOR DECISION ===")
         decision = await agent.ahandle_alert(alert)

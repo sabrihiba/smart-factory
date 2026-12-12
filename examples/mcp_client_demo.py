@@ -1,14 +1,26 @@
+import argparse
 import asyncio
 
-from integrations.mcp.client import IndustrialMCPClient
+from integrations.mcp.client import IndustrialMCPClient, IndustrialMCPSession
 
 
 async def main():
-    client = IndustrialMCPClient()
+    parser = argparse.ArgumentParser(description="Read industrial data over MCP.")
+    parser.add_argument(
+        "--url", help="Connect to a running Streamable HTTP MCP endpoint."
+    )
+    parser.add_argument("--timeout", type=float, default=10.0)
+    args = parser.parse_args()
+    client = IndustrialMCPClient(url=args.url, request_timeout=args.timeout)
+    async with client.session() as session:
+        await show_context(session)
+
+
+async def show_context(session: IndustrialMCPSession) -> None:
 
     print("=== MCP AVAILABLE TOOLS ===")
 
-    tools = await client.list_tools()
+    tools = await session.list_tools()
 
     for tool in tools:
         print(f"- {tool.name}")
@@ -16,7 +28,7 @@ async def main():
 
     print("\n=== MACHINE STATUS ===")
 
-    result = await client.call_tool(
+    result = await session.call_tool(
         "get_machine_status",
         {"machine_id": "M2"},
     )
@@ -25,7 +37,7 @@ async def main():
 
     print("\n=== COMPATIBLE MACHINES ===")
 
-    result = await client.call_tool(
+    result = await session.call_tool(
         "get_compatible_machines",
         {"operation_type": "machining"},
     )

@@ -1,6 +1,6 @@
 import argparse
-from datetime import datetime, timedelta, timezone
 
+from agents.coordinator.industrial_context import IndustrialSnapshot
 from agents.coordinator.mcp_agent import MCPCoordinatorAgent
 from agents.coordinator.reactive_agent import (
     ReactiveCoordinatorAgent,
@@ -10,105 +10,27 @@ from agents.mocks import (
     MockResourceAgent,
     MockSupervisionAgent,
 )
+from integrations.mcp.client import IndustrialMCPClient
+from integrations.mcp.demo_context import create_demo_provider
 from orchestration.graph import create_industrial_graph
 from orchestration.state import IndustrialState
-from shared.enums import MachineStatus, Severity
-from shared.schemas import (
-    Machine,
-    ProductionOperation,
-    ProductionOrder,
-    ProductionSchedule,
-    ScheduleAssignment,
-    SensorReading,
-)
+from shared.enums import Severity
 
 
 def create_initial_state(
     severity: Severity = Severity.CRITICAL,
+    *,
+    snapshot: IndustrialSnapshot | None = None,
 ) -> IndustrialState:
-
-    now = datetime.now(timezone.utc)
-
-    machine_status = {
-        Severity.NORMAL: MachineStatus.BUSY,
-        Severity.WARNING: MachineStatus.DEGRADED,
-        Severity.CRITICAL: MachineStatus.UNAVAILABLE,
-    }
-
-    measurements = {
-        Severity.NORMAL: (45.0, 1.2),
-        Severity.WARNING: (72.0, 3.5),
-        Severity.CRITICAL: (98.0, 7.8),
-    }
-
-    temperature, vibration = measurements[severity]
+    if snapshot is None:
+        snapshot = create_demo_provider(severity).snapshot()
 
     return {
-        "sensor_reading": SensorReading(
-            machine_id="M2",
-            temperature=temperature,
-            vibration=vibration,
-            rpm=1500,
-        ),
-        "machines": [
-            Machine(
-                machine_id="M2",
-                name="Machine 2",
-                station="machining",
-                capacity=120,
-                status=machine_status[severity],
-                severity=severity,
-                compatible_operations=["machining"],
-            ),
-            Machine(
-                machine_id="M3",
-                name="Machine 3",
-                station="machining",
-                capacity=110,
-                status=MachineStatus.AVAILABLE,
-                severity=Severity.NORMAL,
-                compatible_operations=["machining"],
-            ),
-            Machine(
-                machine_id="M4",
-                name="Machine 4",
-                station="machining",
-                capacity=140,
-                status=MachineStatus.AVAILABLE,
-                severity=Severity.NORMAL,
-                compatible_operations=["machining"],
-            ),
-        ],
-        "orders": [
-            ProductionOrder(
-                order_id="ORD-001",
-                product_type="product_a",
-                quantity=50,
-                deadline=now + timedelta(hours=4),
-            )
-        ],
-        "operations": [
-            ProductionOperation(
-                operation_id="OP-001",
-                order_id="ORD-001",
-                operation_type="machining",
-                sequence=1,
-                duration_minutes=60,
-                compatible_machine_ids=["M2", "M3", "M4"],
-            )
-        ],
-        "current_schedule": ProductionSchedule(
-            schedule_id="SCH-001",
-            assignments=[
-                ScheduleAssignment(
-                    operation_id="OP-001",
-                    order_id="ORD-001",
-                    machine_id="M2",
-                    start_time=now,
-                    end_time=now + timedelta(minutes=60),
-                )
-            ],
-        ),
+        "sensor_reading": snapshot.sensor_readings[0],
+        "machines": snapshot.machines,
+        "orders": snapshot.orders,
+        "operations": snapshot.operations,
+        "current_schedule": snapshot.current_schedule,
     }
 
 
@@ -127,6 +49,8 @@ def main():
         action="store_true",
     )
 
+    parser.add_argument("--mcp-url", help="Use a running Streamable HTTP MCP endpoint.")
+
     args = parser.parse_args()
 
     severity = Severity(args.severity)
@@ -137,8 +61,13 @@ def main():
 
     resources = MockResourceAgent()
 
-    if args.mcp:
-        coordinator = MCPCoordinatorAgent()
+    snapshot = create_demo_provider(severity).snapshot()
+    if args.mcp or args.mcp_url:
+        client = IndustrialMCPClient(url=args.mcp_url, demo_severity=severity)
+        coordinator = MCPCoordinatorAgent(
+            mcp_client=client,
+            expected_context=snapshot.stamp,
+        )
     else:
         coordinator = ReactiveCoordinatorAgent()
 
@@ -149,7 +78,7 @@ def main():
         resource_agent=resources,
     )
 
-    initial_state = create_initial_state(severity)
+    initial_state = create_initial_state(snapshot=snapshot)
 
     print("=== LANGGRAPH WORKFLOW ===")
 

@@ -59,15 +59,15 @@ tools and industrial services.
 MCP will allow the coordinator agent to access
 industrial tools and contextual information.
 
-Planned MCP tools:
+Implemented MCP tools:
 
 - Retrieve machine status.
 - Retrieve sensor readings.
 - Retrieve the current production schedule.
 - Retrieve available machines.
-- Retrieve anomaly history.
+- Retrieve machines compatible with an operation.
 
-The initial MCP server will expose read-only tools.
+The MCP server exposes read-only tools.
 Production modifications will remain subject to
 deterministic validation and approval policies.
 
@@ -154,8 +154,8 @@ directly execute production actions.
 
 Normal conditions are handled without LLM calls.
 
-Future versions will integrate Tool Calling, MCP,
-LangGraph orchestration and A2A communication.
+Tool Calling, MCP, and a LangGraph prototype are described below.
+A2A communication will be introduced in a later phase.
 
 ## Coordinator Tool Calling
 
@@ -189,8 +189,8 @@ All current tools are read-only.
 Industrial context is temporarily provided by
 local simulated data.
 
-Future versions will expose industrial tools
-through MCP and integrate real industrial services.
+The MCP server exposes these tools through protocol adapters. Real industrial
+services will provide context through the same integration boundary.
 
 ## Asynchronous Coordinator
 
@@ -231,16 +231,18 @@ The MCP integration includes:
 - Integration with the Gemini coordinator.
 - Automated integration tests.
 
-The current transport is stdio.
+The same read-only server supports local `stdio` and Streamable HTTP on
+`127.0.0.1`. The asynchronous MCP coordinator reuses one session for tool
+discovery and calls within an analysis. Independent analyses open independent
+sessions. A closed or expired session can be initialized again once for an
+eligible read. Session cleanup closes the SDK transport and its resources.
 
-Industrial data is temporarily provided by a
-simulated context.
-
-Existing industrial tool logic is reused through
-protocol adapters.
-
-Future deployment will introduce Streamable HTTP
-and appropriate network security controls.
+The local context provider supplies an isolated snapshot to each consumer.
+The LangGraph demonstration builds its input from the same scenario as the
+MCP server and pins the expected revision in the coordinator. Each MCP tool
+result carries the revision and the capture time. The coordinator checks
+them before it uses the result and drops the advisory analysis on stale or
+inconsistent context. See the [MCP session and context guide](learning/02_MCP_REFACTORING.md).
 
 ## Mock Specialized Agents
 
@@ -307,7 +309,8 @@ Final negotiation, arbitration, persistent
 memory and human approval workflows will
 be introduced in subsequent stages.
 
-The temporary MCP context and orchestration
-state are not yet synchronized.
+The LangGraph demonstration and MCP server use the shared demonstration
+context provider. A real simulator or backend can supply this provider's
+snapshot later.
 
 No production actions are executed directly.

@@ -6,4 +6,5 @@
 | 2. Politique de décision | `agents/coordinator/reactive_agent.py` et `tests/test_reactive_agent.py` | Comparer les trois scénarios et les exigences d'approbation. |
 | 3. Analyse et outils | `llm_client.py`, `prompts.py`, `schemas.py`, puis `tools.py` dans `agents/coordinator/` | Repérer les actions filtrées et tester une requête d'outil avec des arguments invalides. |
 | 4. Phase A | [Architecture asynchrone](01_ASYNC_ARCHITECTURE.md), puis `llm_agent.py`, `tool_agent.py`, `mcp_agent.py` et `async_compat.py` | Exécuter `tests/test_async_coordinator.py` et suivre un dépassement de délai. |
-| 5. Intégration locale | `integrations/mcp/client.py`, `orchestration/graph.py` et `orchestration/nodes.py` | Lancer les exemples MCP et LangGraph, puis repérer les appels qui ouvrent une session et ceux qui interrogent les mocks. |
+| 5. Phase B | [Sessions MCP et contexte](02_MCP_REFACTORING.md), puis `integrations/mcp/client.py` et `tool_contracts.py` | Lancer `stdio` et Streamable HTTP, puis comparer les révisions du scénario et compter les initialisations dans les tests. |
+| 6. Prototype LangGraph | `examples/langgraph_demo.py`, `orchestration/graph.py` et `orchestration/nodes.py` | Suivre la création de l'état depuis l'instantané et repérer les appels aux mocks. |
