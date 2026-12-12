@@ -1,4 +1,8 @@
 import argparse
+import asyncio
+from contextlib import AsyncExitStack, aclosing
+
+from langgraph.graph.state import CompiledStateGraph
 
 from agents.coordinator.industrial_context import IndustrialSnapshot
 from agents.coordinator.mcp_agent import MCPCoordinatorAgent
@@ -34,79 +38,91 @@ def create_initial_state(
     }
 
 
-def main():
+async def run_workflow(
+    graph: CompiledStateGraph,
+    initial_state: IndustrialState,
+    *,
+    stream: bool,
+) -> IndustrialState:
+    if not stream:
+        return await graph.ainvoke(initial_state)
 
-    parser = argparse.ArgumentParser()
+    current_state = initial_state
+    async with aclosing(
+        graph.astream(initial_state, stream_mode=["updates", "values"])
+    ) as events:
+        async for mode, data in events:
+            if mode == "updates":
+                for node_name in data:
+                    print(f"Completed node: {node_name}")
+            else:
+                current_state = data
+    return current_state
 
-    parser.add_argument(
-        "--severity",
-        choices=["normal", "warning", "critical"],
-        default="critical",
-    )
 
-    parser.add_argument(
-        "--mcp",
-        action="store_true",
-    )
-
-    parser.add_argument("--mcp-url", help="Use a running Streamable HTTP MCP endpoint.")
-
-    args = parser.parse_args()
-
-    severity = Severity(args.severity)
-
-    supervision = MockSupervisionAgent(severity=severity)
-
-    planning = MockPlanningAgent()
-
-    resources = MockResourceAgent()
-
-    snapshot = create_demo_provider(severity).snapshot()
-    if args.mcp or args.mcp_url:
-        client = IndustrialMCPClient(url=args.mcp_url, demo_severity=severity)
-        coordinator = MCPCoordinatorAgent(
-            mcp_client=client,
-            expected_context=snapshot.stamp,
-        )
-    else:
-        coordinator = ReactiveCoordinatorAgent()
-
-    graph = create_industrial_graph(
-        supervision_agent=supervision,
-        coordinator_agent=coordinator,
-        planning_agent=planning,
-        resource_agent=resources,
-    )
-
-    initial_state = create_initial_state(snapshot=snapshot)
-
-    print("=== LANGGRAPH WORKFLOW ===")
-
-    print(graph.get_graph().draw_mermaid())
-
-    result = graph.invoke(initial_state)
-
+def print_result(result: IndustrialState) -> None:
+    alert = result["alert"]
+    decision = result["decision"]
     print("\n=== SUPERVISION ALERT ===")
-
-    print(result["alert"].model_dump_json(indent=2))
+    print(alert.model_dump_json(indent=2) if alert else "No validated alert.")
 
     print("\n=== COORDINATOR INITIAL DECISION ===")
-
-    print(result["decision"].model_dump_json(indent=2))
+    print(decision.model_dump_json(indent=2) if decision else "No decision.")
 
     print("\n=== RECEIVED PROPOSALS ===")
-
     for proposal in result["proposals"]:
         print(proposal.model_dump_json(indent=2))
 
     print("\n=== VALIDATION RESULTS ===")
-
     print(f"Received proposals: {len(result['proposals'])}")
-
     print(f"Valid proposals: {len(result['valid_proposals'])}")
 
-    print("\nLangGraph workflow completed.")
+    for issue in result["issues"]:
+        print(f"Workflow issue in {issue['stage']}: {issue['error_type']}")
+
+
+async def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--severity",
+        choices=[severity.value for severity in Severity],
+        default="critical",
+    )
+    parser.add_argument(
+        "--mcp", action="store_true", help="Use the local stdio server."
+    )
+    parser.add_argument("--mcp-url", help="Use a running Streamable HTTP MCP endpoint.")
+    parser.add_argument(
+        "--stream", action="store_true", help="Show each node as it completes."
+    )
+    args = parser.parse_args()
+    severity = Severity(args.severity)
+    snapshot = create_demo_provider(severity).snapshot()
+
+    async with AsyncExitStack() as resources:
+        if args.mcp or args.mcp_url:
+            client = IndustrialMCPClient(url=args.mcp_url, demo_severity=severity)
+            coordinator = await resources.enter_async_context(
+                MCPCoordinatorAgent(mcp_client=client, expected_context=snapshot.stamp)
+            )
+        else:
+            coordinator = ReactiveCoordinatorAgent()
+
+        graph = create_industrial_graph(
+            supervision_agent=MockSupervisionAgent(severity=severity),
+            coordinator_agent=coordinator,
+            planning_agent=MockPlanningAgent(),
+            resource_agent=MockResourceAgent(),
+        )
+        print("=== LANGGRAPH WORKFLOW ===")
+        print(graph.get_graph().draw_mermaid())
+        result = await run_workflow(
+            graph, create_initial_state(snapshot=snapshot), stream=args.stream
+        )
+
+    print_result(result)
+    return 0 if result["decision"] is not None else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(asyncio.run(main()))

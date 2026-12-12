@@ -154,7 +154,7 @@ directly execute production actions.
 
 Normal conditions are handled without LLM calls.
 
-Tool Calling, MCP, and a LangGraph prototype are described below.
+Tool Calling, MCP, and LangGraph orchestration are described below.
 A2A communication will be introduced in a later phase.
 
 ## Coordinator Tool Calling
@@ -210,9 +210,9 @@ cancellation propagates after coroutine cleanup.
 
 Reuse the coordinator on one application event loop and close an
 owned model there via `async with` or `aclose()`. The injection caller
-manages an injected model's lifecycle. The existing synchronous entry
-points remain available to CLI consumers and the synchronous LangGraph
-prototype. See the [async coordinator guide](learning/01_ASYNC_ARCHITECTURE.md).
+manages an injected model's lifecycle. The synchronous entry points remain
+available to existing scripts and synchronous graph callers. See the
+[async coordinator guide](learning/01_ASYNC_ARCHITECTURE.md).
 
 ## MCP Integration
 
@@ -291,19 +291,22 @@ The orchestration layer includes:
 - A resource management node.
 - A proposal validation node.
 
-The workflow currently uses sequential edges.
+The workflow keeps sequential edges and supports native asynchronous runs with
+`ainvoke()` and node updates with `astream()`. Existing synchronous callers can
+use `invoke()`. Agents are injected through the existing business interfaces
+or coordinator-side async methods, with a blocking-call adapter for synchronous
+agents on the async path.
 
-Normal conditions do not require specialized
-planning or resource proposals.
+`NORMAL` returns a reactive decision without consultation. `WARNING` requests
+proposals when the affected machine has a scheduled assignment. `CRITICAL`
+always requests proposals after establishing the protective decision. The
+workflow verifies the alert, decision and proposal identifiers, then delegates
+feasibility validation to the resource agent.
 
-Agent implementations are injected through
-the existing shared Python interfaces.
-
-The coordinator can use either deterministic
-rules or the MCP-enabled Gemini implementation.
-
-The workflow collects candidate proposals
-and performs basic resource validation.
+The state contains typed issues for agent failures. A missing valid supervision
+alert prevents a decision. A failed coordinator uses the reactive fallback.
+A failed proposal or validation is excluded as other eligible operations proceed.
+See the [LangGraph workflow guide](learning/07_LANGGRAPH.md).
 
 Final negotiation, arbitration, persistent
 memory and human approval workflows will

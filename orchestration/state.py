@@ -1,4 +1,4 @@
-from typing import NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from shared.schemas import (
     AnomalyAlert,
@@ -11,26 +11,31 @@ from shared.schemas import (
     SensorReading,
 )
 
+WorkflowStage = Literal[
+    "supervision", "coordinator", "planning", "resources", "validation"
+]
+
+
+class WorkflowIssue(TypedDict):
+    stage: WorkflowStage
+    error_type: str
+    request_id: NotRequired[str]
+    proposal_id: NotRequired[str]
+
 
 class IndustrialState(TypedDict):
     # Initial industrial context
     sensor_reading: SensorReading
-
     machines: list[Machine]
-
     orders: list[ProductionOrder]
-
     operations: list[ProductionOperation]
-
     current_schedule: ProductionSchedule
 
     # Generated during execution
-    alert: NotRequired[AnomalyAlert]
-
-    decision: NotRequired[Decision]
-
-    negotiation_id: NotRequired[str]
-
+    alert: NotRequired[AnomalyAlert | None]
+    decision: NotRequired[Decision | None]
+    negotiation_id: NotRequired[str | None]
+    consult_specialists: NotRequired[bool]
     proposals: NotRequired[list[Proposal]]
-
     valid_proposals: NotRequired[list[Proposal]]
+    issues: NotRequired[list[WorkflowIssue]]

@@ -48,9 +48,9 @@ contenait déjà des coroutines. Les appels du coordinateur passaient par
 
 Aujourd'hui, le point d'entrée `ahandle_alert()` partage la boucle de
 l'application. L'analyse Gemini, la découverte et les appels MCP sont attendus
-dans cette même boucle. Le graphe synchrone existant reste un appelant de
-`handle_alert()`. La phase 7 migrera le graphe vers des nœuds adaptés à
-`ainvoke()` et `astream()`.
+dans cette même boucle. La phase 7 utilise cette interface dans les nœuds
+LangGraph pour `ainvoke()` et `astream()`. L'entrée historique
+`handle_alert()` reste disponible pour les appels synchrones.
 
 ```mermaid
 flowchart TD
@@ -73,7 +73,7 @@ flowchart TD
 | `ahandle_alert(alert)` | Reçoit une `AnomalyAlert` et retourne une `Decision`. `NORMAL` évite Gemini et MCP. En cas d'échec ou de délai dépassé, retourne la décision déterministe. |
 | `aanalyze_alert(alert)` | Retourne une `CoordinatorAnalysis` validée. Quand l'appelant demande l'analyse seule, les erreurs de l'analyse et le `TimeoutError` lui remontent. |
 | `adiscover_tools()` | Retourne les définitions MCP qui figurent sur la liste d'autorisation, pour un appelant qui souhaite inspecter les outils. |
-| `handle_alert(alert)` et `analyze_alert(alert)` | Interfaces synchrones pour le graphe actuel et les scripts existants. Dans une boucle déjà active, utiliser leurs équivalents asynchrones. |
+| `handle_alert(alert)` et `analyze_alert(alert)` | Interfaces synchrones pour les appelants historiques. Dans une boucle déjà active, utiliser leurs équivalents asynchrones. |
 | `async with agent` ou `await agent.aclose()` | Termine l'utilisation du modèle créé par le coordinateur sur la boucle utilisée pour ses requêtes. Le code qui injecte son propre modèle gère sa fermeture. |
 
 `analysis_timeout` est le budget global d'une analyse asynchrone en secondes.
