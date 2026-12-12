@@ -1,12 +1,14 @@
+import asyncio
+
 from integrations.mcp.client import IndustrialMCPClient
 
 
-def main():
+async def main():
     client = IndustrialMCPClient()
 
     print("=== MCP AVAILABLE TOOLS ===")
 
-    tools = client.list_tools_sync()
+    tools = await client.list_tools()
 
     for tool in tools:
         print(f"- {tool.name}")
@@ -14,7 +16,7 @@ def main():
 
     print("\n=== MACHINE STATUS ===")
 
-    result = client.call_tool_sync(
+    result = await client.call_tool(
         "get_machine_status",
         {"machine_id": "M2"},
     )
@@ -23,7 +25,7 @@ def main():
 
     print("\n=== COMPATIBLE MACHINES ===")
 
-    result = client.call_tool_sync(
+    result = await client.call_tool(
         "get_compatible_machines",
         {"operation_type": "machining"},
     )
@@ -32,4 +34,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

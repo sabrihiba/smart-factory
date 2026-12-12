@@ -1,3 +1,4 @@
+import asyncio
 from unittest.mock import Mock
 
 from langchain_core.messages import AIMessage, ToolMessage
@@ -86,7 +87,7 @@ def test_mcp_tool_discovery():
         llm=create_mock_llm(),
     )
 
-    tools = agent._discover_tools()
+    tools = asyncio.run(agent.adiscover_tools())
 
     assert len(tools) == 1
     assert tools[0]["name"] == "get_machine_status"
@@ -143,12 +144,14 @@ def test_unauthorized_tool():
         llm=create_mock_llm(),
     )
 
-    result = agent._execute_mcp_tool(
-        {
-            "name": "delete_machine",
-            "args": {"machine_id": "M2"},
-            "id": "call-002",
-        }
+    result = asyncio.run(
+        agent._execute_mcp_tool(
+            {
+                "name": "delete_machine",
+                "args": {"machine_id": "M2"},
+                "id": "call-002",
+            }
+        )
     )
 
     assert "MCP tool execution failed" in result.content

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from agents.coordinator.industrial_context import IndustrialContext
@@ -11,7 +12,7 @@ from shared.schemas import (
 )
 
 
-def main():
+async def main():
 
     logging.basicConfig(level=logging.INFO)
 
@@ -82,21 +83,20 @@ def main():
         model_version="demo-v1",
     )
 
-    agent = ToolCoordinatorAgent(context=context)
+    async with ToolCoordinatorAgent(context=context) as agent:
+        print(f"Agent: {agent.name}")
 
-    print(f"Agent: {agent.name}")
+        print("\n=== AVAILABLE TOOLS ===")
 
-    print("\n=== AVAILABLE TOOLS ===")
+        for tool in agent.tools:
+            print(f"- {tool.name}")
 
-    for tool in agent.tools:
-        print(f"- {tool.name}")
+        print("\n=== COORDINATOR DECISION ===")
 
-    print("\n=== COORDINATOR DECISION ===")
+        decision = await agent.ahandle_alert(alert)
 
-    decision = agent.handle_alert(alert)
-
-    print(decision.model_dump_json(indent=2))
+        print(decision.model_dump_json(indent=2))
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from agents.coordinator.mcp_agent import MCPCoordinatorAgent
@@ -5,11 +6,9 @@ from shared.enums import Severity
 from shared.schemas import AnomalyAlert, SensorReading
 
 
-def main():
+async def main():
 
     logging.basicConfig(level=logging.INFO)
-
-    agent = MCPCoordinatorAgent()
 
     reading = SensorReading(
         machine_id="M2",
@@ -31,30 +30,12 @@ def main():
         model_version="demo-v1",
     )
 
-    print(f"Agent: {agent.name}")
-
-    print("\n=== DISCOVERED MCP TOOLS ===")
-
-    for tool in agent._discover_tools():
-        print(f"- {tool['name']}")
-
-    print("\n=== MCP ANALYSIS ===")
-
-    analysis = agent.analyze_alert(alert)
-
-    print(analysis.model_dump_json(indent=2))
-
-    print("\n=== VALIDATED DECISION ===")
-
-    decision = agent.fallback_agent.handle_alert(alert)
-
-    decision = agent._build_safe_decision(
-        decision,
-        analysis,
-    )
-
-    print(decision.model_dump_json(indent=2))
+    async with MCPCoordinatorAgent() as agent:
+        print(f"Agent: {agent.name}")
+        print("\n=== COORDINATOR DECISION ===")
+        decision = await agent.ahandle_alert(alert)
+        print(decision.model_dump_json(indent=2))
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

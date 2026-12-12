@@ -1,4 +1,7 @@
+import asyncio
 import json
+from functools import partial
+from inspect import iscoroutinefunction
 
 from langchain_core.messages import (
     HumanMessage,
@@ -6,7 +9,8 @@ from langchain_core.messages import (
     ToolMessage,
 )
 
-from agents.coordinator.llm_agent import LLMCoordinatorAgent
+from agents.coordinator.async_compat import BlockingCallAdapter
+from agents.coordinator.llm_agent import LLMCoordinatorAgent, ModelInvoker
 from agents.coordinator.prompts import COORDINATOR_SYSTEM_PROMPT
 from agents.coordinator.schemas import CoordinatorAnalysis
 from integrations.mcp.client import IndustrialMCPClient
@@ -27,11 +31,18 @@ class MCPCoordinatorAgent(LLMCoordinatorAgent):
         mcp_client=None,
         llm=None,
         max_tool_rounds: int = 5,
+        *,
+        analysis_timeout: float = 120.0,
+        max_concurrent_analyses: int = 4,
     ):
-        super().__init__(llm=llm)
-
         if max_tool_rounds < 1:
             raise ValueError("max_tool_rounds must be positive.")
+
+        super().__init__(
+            llm=llm,
+            analysis_timeout=analysis_timeout,
+            max_concurrent_analyses=max_concurrent_analyses,
+        )
 
         self.name = "MCP Coordinator"
 
@@ -39,11 +50,26 @@ class MCPCoordinatorAgent(LLMCoordinatorAgent):
             mcp_client if mcp_client is not None else IndustrialMCPClient()
         )
 
+        self._blocking_client = BlockingCallAdapter()
+        self._list_tools = self._client_operation("list_tools")
+        self._call_tool = self._client_operation("call_tool")
         self.max_tool_rounds = max_tool_rounds
 
-    def _discover_tools(self):
+    def _client_operation(self, name: str):
+        operation = getattr(self.mcp_client, name, None)
+        if iscoroutinefunction(operation):
+            return operation
+        return partial(
+            self._blocking_client.call, getattr(self.mcp_client, f"{name}_sync")
+        )
 
-        discovered_tools = self.mcp_client.list_tools_sync()
+    async def adiscover_tools(self) -> list[dict]:
+        async with asyncio.timeout(self.analysis_timeout):
+            async with self._analysis_slots:
+                return await self._discover_tools()
+
+    async def _discover_tools(self) -> list[dict]:
+        discovered_tools = await self._list_tools()
 
         return [
             {
@@ -55,12 +81,13 @@ class MCPCoordinatorAgent(LLMCoordinatorAgent):
             if tool.name in self.ALLOWED_TOOLS
         ]
 
-    def analyze_alert(
+    async def _analyze_alert(
         self,
         alert: AnomalyAlert,
+        invoke: ModelInvoker,
     ) -> CoordinatorAnalysis:
 
-        tools = self._discover_tools()
+        tools = await self._discover_tools()
 
         llm_with_tools = self.llm.bind_tools(tools)
 
@@ -79,18 +106,13 @@ class MCPCoordinatorAgent(LLMCoordinatorAgent):
             ),
         ]
 
-        for _ in range(self.max_tool_rounds):
-            response = llm_with_tools.invoke(messages)
-
-            messages.append(response)
-
-            if not response.tool_calls:
-                break
-
-            for tool_call in response.tool_calls:
-                tool_message = self._execute_mcp_tool(tool_call)
-
-                messages.append(tool_message)
+        await self._collect_tool_results(
+            llm_with_tools,
+            messages,
+            self._execute_mcp_tool,
+            self.max_tool_rounds,
+            invoke,
+        )
 
         messages.append(
             HumanMessage(
@@ -101,11 +123,9 @@ class MCPCoordinatorAgent(LLMCoordinatorAgent):
             )
         )
 
-        analysis = self.structured_llm.invoke(messages)
+        return await self._structured_analysis(messages, invoke)
 
-        return CoordinatorAnalysis.model_validate(analysis)
-
-    def _execute_mcp_tool(
+    async def _execute_mcp_tool(
         self,
         tool_call: dict,
     ) -> ToolMessage:
@@ -116,7 +136,7 @@ class MCPCoordinatorAgent(LLMCoordinatorAgent):
             if name not in self.ALLOWED_TOOLS:
                 raise ValueError("Tool is not allowed.")
 
-            result = self.mcp_client.call_tool_sync(
+            result = await self._call_tool(
                 name,
                 tool_call["args"],
             )

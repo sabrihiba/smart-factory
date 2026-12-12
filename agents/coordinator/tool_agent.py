@@ -8,7 +8,7 @@ from langchain_core.messages import (
 )
 
 from agents.coordinator.industrial_context import IndustrialContext
-from agents.coordinator.llm_agent import LLMCoordinatorAgent
+from agents.coordinator.llm_agent import LLMCoordinatorAgent, ModelInvoker
 from agents.coordinator.prompts import COORDINATOR_SYSTEM_PROMPT
 from agents.coordinator.schemas import CoordinatorAnalysis
 from agents.coordinator.tools import create_industrial_tools
@@ -23,11 +23,18 @@ class ToolCoordinatorAgent(LLMCoordinatorAgent):
         context: IndustrialContext,
         llm=None,
         max_tool_rounds: int = 5,
+        *,
+        analysis_timeout: float = 120.0,
+        max_concurrent_analyses: int = 4,
     ):
-        super().__init__(llm=llm)
-
         if max_tool_rounds < 1:
             raise ValueError("max_tool_rounds must be positive.")
+
+        super().__init__(
+            llm=llm,
+            analysis_timeout=analysis_timeout,
+            max_concurrent_analyses=max_concurrent_analyses,
+        )
 
         self.name = "Tool Coordinator"
 
@@ -39,9 +46,10 @@ class ToolCoordinatorAgent(LLMCoordinatorAgent):
 
         self.max_tool_rounds = max_tool_rounds
 
-    def analyze_alert(
+    async def _analyze_alert(
         self,
         alert: AnomalyAlert,
+        invoke: ModelInvoker,
     ) -> CoordinatorAnalysis:
 
         messages = [
@@ -60,18 +68,13 @@ class ToolCoordinatorAgent(LLMCoordinatorAgent):
             ),
         ]
 
-        for _ in range(self.max_tool_rounds):
-            response = self.llm_with_tools.invoke(messages)
-
-            messages.append(response)
-
-            if not response.tool_calls:
-                break
-
-            for tool_call in response.tool_calls:
-                tool_result = self._execute_tool(tool_call)
-
-                messages.append(tool_result)
+        await self._collect_tool_results(
+            self.llm_with_tools,
+            messages,
+            self._execute_tool,
+            self.max_tool_rounds,
+            invoke,
+        )
 
         messages.append(
             HumanMessage(
@@ -83,9 +86,7 @@ class ToolCoordinatorAgent(LLMCoordinatorAgent):
             )
         )
 
-        analysis = self.structured_llm.invoke(messages)
-
-        return CoordinatorAnalysis.model_validate(analysis)
+        return await self._structured_analysis(messages, invoke)
 
     def _execute_tool(
         self,
