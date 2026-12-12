@@ -1,6 +1,11 @@
+from functools import partial
+from math import isfinite
+
+from langchain_core.runnables import RunnableLambda
 from langgraph.graph import END, START, StateGraph
 
-from orchestration.nodes import IndustrialNodes
+from agents.coordinator.async_compat import run_sync
+from orchestration.nodes import AsyncCoordinator, IndustrialNodes
 from orchestration.state import IndustrialState
 from shared.interfaces import (
     CoordinatorAgentInterface,
@@ -10,79 +15,48 @@ from shared.interfaces import (
 )
 
 
+def _invoke_sync(node, state: IndustrialState) -> dict:
+    return run_sync(node, state, legacy=True)
+
+
 def create_industrial_graph(
     supervision_agent: SupervisionAgentInterface,
-    coordinator_agent: CoordinatorAgentInterface,
+    coordinator_agent: CoordinatorAgentInterface | AsyncCoordinator,
     planning_agent: PlanningAgentInterface,
     resource_agent: ResourceAgentInterface,
+    *,
+    agent_timeout: float = 30.0,
+    coordinator_timeout: float = 150.0,
 ):
+    """Build the sequential workflow with native async and legacy sync entry points."""
+    for label, timeout in (
+        ("agent_timeout", agent_timeout),
+        ("coordinator_timeout", coordinator_timeout),
+    ):
+        if not isfinite(timeout) or timeout <= 0:
+            raise ValueError(f"{label} must be finite and positive.")
 
     nodes = IndustrialNodes(
         supervision_agent=supervision_agent,
         coordinator_agent=coordinator_agent,
         planning_agent=planning_agent,
         resource_agent=resource_agent,
+        agent_timeout=agent_timeout,
+        coordinator_timeout=coordinator_timeout,
     )
-
     builder = StateGraph(IndustrialState)
-
-    # Register nodes
-
-    builder.add_node(
-        "supervision",
-        nodes.supervision_node,
-    )
-
-    builder.add_node(
-        "coordinator",
-        nodes.coordinator_node,
-    )
-
-    builder.add_node(
-        "planning",
-        nodes.planning_node,
-    )
-
-    builder.add_node(
-        "resources",
-        nodes.resources_node,
-    )
-
-    builder.add_node(
-        "validation",
-        nodes.validation_node,
-    )
-
-    # Define execution order
-
-    builder.add_edge(
-        START,
-        "supervision",
-    )
-
-    builder.add_edge(
-        "supervision",
-        "coordinator",
-    )
-
-    builder.add_edge(
-        "coordinator",
-        "planning",
-    )
-
-    builder.add_edge(
-        "planning",
-        "resources",
-    )
-
-    builder.add_edge(
-        "resources",
-        "validation",
-    )
-
-    builder.add_edge(
-        "validation",
-        END,
-    )
-
+    previous = START
+    for name, node in (
+        ("supervision", nodes.supervision_node),
+        ("coordinator", nodes.coordinator_node),
+        ("planning", nodes.planning_node),
+        ("resources", nodes.resources_node),
+        ("validation", nodes.validation_node),
+    ):
+        builder.add_node(
+            name, RunnableLambda(partial(_invoke_sync, node), afunc=node, name=name)
+        )
+        builder.add_edge(previous, name)
+        previous = name
+    builder.add_edge(previous, END)
     return builder.compile()

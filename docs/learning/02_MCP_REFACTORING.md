@@ -139,7 +139,7 @@ directement pour les délais HTTP. [SDK MCP 1.30.0](https://github.com/modelcont
 | `agents/coordinator/industrial_context.py` | `IndustrialSnapshot`, `ContextStamp`, contrat du fournisseur et implémentation en mémoire. |
 | `integrations/mcp/demo_context.py` | Source du scénario local et de ses identifiants de production. |
 | `agents/coordinator/mcp_agent.py` | Sélection des outils, réutilisation d'une session pendant l'analyse et contrôle de version. |
-| `examples/langgraph_demo.py` | Conversion de l'instantané en `IndustrialState` du prototype. |
+| `examples/langgraph_demo.py` | Conversion de l'instantané en `IndustrialState` du workflow. |
 | `examples/mcp_client_demo.py` et `examples/mcp_agent_demo.py` | Appels via le transport sélectionné et par l'API asynchrone. |
 | `tests/test_mcp_sessions.py` et `tests/test_mcp_agent.py` | Sessions HTTP locales, réutilisation `stdio`, fermeture, reconnexion, délais, validation et cohérence. |
 

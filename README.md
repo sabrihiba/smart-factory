@@ -6,7 +6,7 @@ dependencies installed.
 
 ```powershell
 .\.venv\Scripts\python.exe -m examples.mcp_client_demo
-.\.venv\Scripts\python.exe -m examples.langgraph_demo --severity critical
+.\.venv\Scripts\python.exe -m examples.langgraph_demo --severity critical --stream
 ```
 
 These two demonstrations run locally without Gemini credentials. The MCP client
@@ -31,4 +31,6 @@ To try the asynchronous Gemini coordinator, configure the `LLM_*` values describ
 
 See the [learning roadmap](docs/learning/LEARNING_ROADMAP.md), the
 [async coordinator guide](docs/learning/01_ASYNC_ARCHITECTURE.md), and the
-[MCP session and context guide](docs/learning/02_MCP_REFACTORING.md).
+[MCP session and context guide](docs/learning/02_MCP_REFACTORING.md). The
+[LangGraph guide](docs/learning/07_LANGGRAPH.md) explains the workflow and its
+streaming demo.
