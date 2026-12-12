@@ -192,6 +192,28 @@ local simulated data.
 Future versions will expose industrial tools
 through MCP and integrate real industrial services.
 
+## Asynchronous Coordinator
+
+Use `await agent.ahandle_alert(alert)` from an application event loop.
+`aanalyze_alert()` returns the structured advisory analysis directly.
+The Gemini coordinators await LangChain `ainvoke()` for model responses and
+structured outputs. The MCP coordinator awaits discovery and tool calls on
+the async client. Local tool queries and the reactive policy stay synchronous
+because they work on in-memory data.
+
+The constructor options `analysis_timeout` (120 seconds by default) and
+`max_concurrent_analyses` (4 by default) bound the async queue wait and
+execution per coordinator instance. The Gemini provider's `LLM_TIMEOUT`
+and retry setting continue to apply. An analysis failure or deadline
+returns the deterministic decision from `ahandle_alert()`. Caller
+cancellation propagates after coroutine cleanup.
+
+Reuse the coordinator on one application event loop and close an
+owned model there via `async with` or `aclose()`. The injection caller
+manages an injected model's lifecycle. The existing synchronous entry
+points remain available to CLI consumers and the synchronous LangGraph
+prototype. See the [async coordinator guide](learning/01_ASYNC_ARCHITECTURE.md).
+
 ## MCP Integration
 
 The coordinator supports industrial tool discovery
