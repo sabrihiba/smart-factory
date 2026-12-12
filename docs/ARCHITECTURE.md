@@ -251,4 +251,41 @@ or complete industrial scheduling optimization.
 The mock agents will be replaced progressively
 by the real specialized agents.
 
-Dependency injection will facilitate this replacement.  
+Dependency injection will facilitate this replacement. 
+
+## LangGraph Orchestration
+
+The system uses LangGraph to orchestrate
+the specialized industrial agents.
+
+The orchestration layer includes:
+
+- A shared IndustrialState.
+- A supervision node.
+- A coordinator node.
+- A planning node.
+- A resource management node.
+- A proposal validation node.
+
+The workflow currently uses sequential edges.
+
+Normal conditions do not require specialized
+planning or resource proposals.
+
+Agent implementations are injected through
+the existing shared Python interfaces.
+
+The coordinator can use either deterministic
+rules or the MCP-enabled Gemini implementation.
+
+The workflow collects candidate proposals
+and performs basic resource validation.
+
+Final negotiation, arbitration, persistent
+memory and human approval workflows will
+be introduced in subsequent stages.
+
+The temporary MCP context and orchestration
+state are not yet synchronized.
+
+No production actions are executed directly.
