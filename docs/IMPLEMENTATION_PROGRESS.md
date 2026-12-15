@@ -8,7 +8,8 @@ Phase 8 intégrée à develop avec la PR #13 (`05497f1`).
 | 9 | COMPLETED AND TESTED | feature/negotiation-arbitration |
 | 10 | COMPLETED AND TESTED | feature/workflow-persistence |
 | 11 | COMPLETED AND TESTED | feature/guardrails-human-approval |
-| 12, 12 bis | NOT STARTED | À suivre |
+| 12 | BLOCKED BY EXTERNAL DEPENDENCY (agents réels) | feature/real-agent-integration |
+| 12 bis | NOT STARTED | À suivre |
 
 SDK A2A 0.3.26 et JSON-RPC. Adaptateurs injectés dans le graphe. 136 tests réussis, Ruff et pip check réussis. Les tests passent par un transport HTTP simulé. Serveur temporaire réseau et intégrations métier réelles à vérifier.
 
@@ -24,4 +25,8 @@ Phase 10 publiée (commit `93a6f90`, PR #16).
 
 Phase 11. Protection simulée disponible dès la supervision, interruption, preuves d'approbation et réservation SQLite unique. 145 tests de régression réussis et 4 tests ciblés réussis après contrôle d'expiration à la réservation. Ruff et pip check réussis.
 
-Étape suivante. Assembler les intégrations disponibles et inventorier les dépendances métier absentes.
+Phase 11 publiée (commit `65adef4`, PR #17).
+
+Phase 12. `orchestration/runtime.py` assemble les adaptateurs et un fournisseur commun. Les agents, simulateur, inférence et backend réels restent absents du dépôt accessible. 147 tests et lint réussis. Le scénario critique de démonstration confirme une approbation et une réservation simulée. Les deux tests de l'assemblage par défaut ont été relancés avec succès.
+
+Étape suivante. Tests intégrés sur loopback et rapport.
