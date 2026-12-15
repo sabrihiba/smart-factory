@@ -7,15 +7,17 @@ from uuid import uuid4
 
 from agents.coordinator.async_compat import BlockingCallAdapter
 from agents.coordinator.reactive_agent import ReactiveCoordinatorAgent
+from communication.payloads import ErrorPayload
+from communication.service import CommunicationService
 from orchestration.state import IndustrialState, WorkflowIssue
-from shared.enums import AgentType, DecisionStatus, Severity
+from shared.enums import AgentType, DecisionStatus, MessageType, Severity
 from shared.interfaces import (
     CoordinatorAgentInterface,
     PlanningAgentInterface,
     ResourceAgentInterface,
     SupervisionAgentInterface,
 )
-from shared.schemas import AnomalyAlert, Decision, NegotiationRequest, Proposal
+from shared.schemas import AgentMessage, AnomalyAlert, Decision, NegotiationRequest
 
 
 class AsyncCoordinator(Protocol):
@@ -32,6 +34,7 @@ class IndustrialNodes:
         *,
         agent_timeout: float,
         coordinator_timeout: float,
+        communication_service: CommunicationService | None = None,
     ):
         self.supervision_agent = supervision_agent
         self.coordinator_agent = coordinator_agent
@@ -39,6 +42,11 @@ class IndustrialNodes:
         self.resource_agent = resource_agent
         self.agent_timeout = agent_timeout
         self.coordinator_timeout = coordinator_timeout
+        self._communication = (
+            communication_service
+            if communication_service is not None
+            else CommunicationService()
+        )
         self._reactive = ReactiveCoordinatorAgent()
         self._supervision_calls = BlockingCallAdapter()
         self._coordinator_calls = BlockingCallAdapter()
@@ -64,10 +72,30 @@ class IndustrialNodes:
                 result = await adapter.call(operation, *args, **kwargs)
             return await result if isawaitable(result) else result
 
+    def _record_error(
+        self,
+        history: list[AgentMessage],
+        correlation_id: str,
+        sender: AgentType,
+        recipient: AgentType,
+        error: ErrorPayload,
+    ) -> list[AgentMessage]:
+        message = self._communication.factory.create(
+            MessageType.ERROR,
+            error,
+            sender=sender,
+            recipient=recipient,
+            correlation_id=correlation_id,
+        )
+        return self._communication.record(history, message)
+
     async def supervision_node(
         self, state: IndustrialState, *, legacy: bool = False
     ) -> dict:
+        correlation_id = str(uuid4())
         update = {
+            "correlation_id": correlation_id,
+            "message_history": [],
             "alert": None,
             "decision": None,
             "negotiation_id": None,
@@ -92,11 +120,26 @@ class IndustrialNodes:
                 raise ValueError(
                     "Supervision alert does not match the reading's machine."
                 )
+            message = self._communication.factory.create(
+                MessageType.ALERT,
+                alert,
+                sender=AgentType.SUPERVISION,
+                recipient=AgentType.COORDINATOR,
+                correlation_id=correlation_id,
+            )
+            update["message_history"] = self._communication.record([], message)
             update["alert"] = alert
         except Exception as exc:
             update["issues"] = [
                 {"stage": "supervision", "error_type": type(exc).__name__}
             ]
+            update["message_history"] = self._record_error(
+                [],
+                correlation_id,
+                AgentType.SUPERVISION,
+                AgentType.COORDINATOR,
+                ErrorPayload.from_exception(exc),
+            )
         return update
 
     async def coordinator_node(
@@ -108,6 +151,8 @@ class IndustrialNodes:
 
         decision = self._reactive.handle_alert(alert)
         issues = state["issues"]
+        history = state["message_history"]
+        alert_message = history[0]
         if (
             alert.severity != Severity.NORMAL
             and type(self.coordinator_agent) is not ReactiveCoordinatorAgent
@@ -131,6 +176,7 @@ class IndustrialNodes:
                 candidate = Decision.model_validate(result)
                 if (
                     candidate.alert_id != alert.alert_id
+                    or not candidate.decision_id.strip()
                     or candidate.status != DecisionStatus.PENDING
                     or candidate.actions != decision.actions
                     or candidate.requires_human_approval
@@ -146,6 +192,13 @@ class IndustrialNodes:
                     *issues,
                     {"stage": "coordinator", "error_type": type(exc).__name__},
                 ]
+                history = self._record_error(
+                    history,
+                    state["correlation_id"],
+                    AgentType.COORDINATOR,
+                    AgentType.SUPERVISION,
+                    ErrorPayload.from_exception(exc),
+                )
 
         consult = alert.severity == Severity.CRITICAL or (
             alert.severity == Severity.WARNING
@@ -157,11 +210,15 @@ class IndustrialNodes:
         negotiation_id = str(uuid4())
         if consult:
             decision = decision.model_copy(update={"negotiation_id": negotiation_id})
+        decision_message = self._communication.factory.reply(
+            alert_message, MessageType.DECISION, decision
+        )
         return {
             "decision": decision,
             "negotiation_id": negotiation_id,
             "consult_specialists": consult,
             "issues": issues,
+            "message_history": self._communication.record(history, decision_message),
         }
 
     async def planning_node(
@@ -212,11 +269,19 @@ class IndustrialNodes:
             recipient=recipient,
             objective=objective,
         )
-        try:
-            result = await self._call(
+        request_message = self._communication.factory.create(
+            MessageType.REQUEST,
+            request,
+            sender=request.sender,
+            recipient=request.recipient,
+            correlation_id=state["correlation_id"],
+        )
+
+        async def deliver(payload: NegotiationRequest) -> Any:
+            return await self._call(
                 operation,
                 adapter,
-                request=request,
+                request=payload,
                 machines=state["machines"],
                 operations=state["operations"],
                 current_schedule=state["current_schedule"],
@@ -224,28 +289,32 @@ class IndustrialNodes:
                 legacy=legacy,
                 **kwargs,
             )
-            proposal = Proposal.model_validate(result)
-            if (
-                proposal.negotiation_id != request.negotiation_id
-                or proposal.request_id != request.request_id
-                or proposal.agent != request.recipient
-                or proposal.round_number != request.round_number
-            ):
-                raise ValueError("Proposal does not match its request.")
-        except Exception as exc:
+
+        exchange = await self._communication.exchange(
+            state["message_history"], request_message, deliver
+        )
+        if exchange.error is not None:
             issue: WorkflowIssue = {
                 "stage": "planning" if recipient == AgentType.PLANNING else "resources",
-                "error_type": type(exc).__name__,
+                "error_type": exchange.error.error_type,
                 "request_id": request.request_id,
             }
-            return {"issues": [*state["issues"], issue]}
-        return {"proposals": [*state["proposals"], proposal]}
+            return {
+                "issues": [*state["issues"], issue],
+                "message_history": exchange.message_history,
+            }
+        assert exchange.proposal is not None
+        return {
+            "proposals": [*state["proposals"], exchange.proposal],
+            "message_history": exchange.message_history,
+        }
 
     async def validation_node(
         self, state: IndustrialState, *, legacy: bool = False
     ) -> dict:
         valid_proposals = []
         issues = list(state["issues"])
+        history = state["message_history"]
         for proposal in state["proposals"]:
             if (
                 not proposal.feasible
@@ -277,5 +346,22 @@ class IndustrialNodes:
                         "proposal_id": proposal.proposal_id,
                     }
                 )
+                history = self._record_error(
+                    history,
+                    state["correlation_id"],
+                    AgentType.RESOURCES,
+                    AgentType.COORDINATOR,
+                    ErrorPayload.from_exception(
+                        exc,
+                        request_id=proposal.request_id,
+                        negotiation_id=proposal.negotiation_id,
+                        round_number=proposal.round_number,
+                        proposal_id=proposal.proposal_id,
+                    ),
+                )
 
-        return {"valid_proposals": valid_proposals, "issues": issues}
+        return {
+            "valid_proposals": valid_proposals,
+            "issues": issues,
+            "message_history": history,
+        }
