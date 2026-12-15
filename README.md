@@ -35,3 +35,13 @@ See the [learning roadmap](docs/learning/LEARNING_ROADMAP.md), the
 [LangGraph guide](docs/learning/07_LANGGRAPH.md) explains the workflow and its
 streaming demo. The demo also prints each workflow's message history. See the
 [inter-agent communication guide](docs/learning/08_INTER_AGENT_COMMUNICATION.md).
+
+For the integrated local workflow with mock agents, negotiation, SQLite and
+human approval, run:
+
+```powershell
+.\.venv\Scripts\python.exe -m examples.agentic_demo --database demo-workflow.sqlite3 --response approve
+```
+
+See the [Agentic AI implementation report](docs/AGENTIC_AI_IMPLEMENTATION_REPORT.md)
+for phase status and team integration boundaries.

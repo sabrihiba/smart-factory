@@ -116,3 +116,15 @@ async def test_reject_unexpected_endpoint_and_skill(wrong_card):
     transport = httpx.MockTransport(lambda _: httpx.Response(200, json=wrong_card))
     with pytest.raises(RemoteAgentError):
         await A2AAgentClient(BASE, transport=transport).discover(PROPOSE)
+
+
+@pytest.mark.anyio
+async def test_reject_wrong_json_rpc_response_id():
+    def server(request):
+        if request.method == "GET":
+            return httpx.Response(200, json=card())
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": "unrelated"})
+
+    client = A2AAgentClient(BASE, transport=httpx.MockTransport(server))
+    with pytest.raises(RemoteAgentError, match="JSON-RPC reply identifier"):
+        await client.call(PROPOSE, {})
