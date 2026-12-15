@@ -227,7 +227,7 @@ class IndustrialNodes:
         return await self._propose(
             state,
             recipient=AgentType.PLANNING,
-            operation=self.planning_agent.propose,
+            agent=self.planning_agent,
             adapter=self._planning_calls,
             objective="Propose a production adaptation after the detected anomaly.",
             legacy=legacy,
@@ -240,7 +240,7 @@ class IndustrialNodes:
         return await self._propose(
             state,
             recipient=AgentType.RESOURCES,
-            operation=self.resource_agent.propose,
+            agent=self.resource_agent,
             adapter=self._resource_calls,
             objective="Find suitable alternative industrial resources.",
             legacy=legacy,
@@ -251,7 +251,7 @@ class IndustrialNodes:
         state: IndustrialState,
         *,
         recipient: AgentType,
-        operation: Callable[..., Any],
+        agent: PlanningAgentInterface | ResourceAgentInterface,
         adapter: BlockingCallAdapter,
         objective: str,
         legacy: bool,
@@ -278,15 +278,22 @@ class IndustrialNodes:
         )
 
         async def deliver(payload: NegotiationRequest) -> Any:
+            remote = getattr(type(agent), "propose_message", None)
+            operation = agent.propose_message if remote is not None else agent.propose
+            request_input = (
+                {"message": request_message}
+                if remote is not None
+                else {"request": payload}
+            )
             return await self._call(
                 operation,
                 adapter,
-                request=payload,
                 machines=state["machines"],
                 operations=state["operations"],
                 current_schedule=state["current_schedule"],
                 timeout=self.agent_timeout,
                 legacy=legacy,
+                **request_input,
                 **kwargs,
             )
 
