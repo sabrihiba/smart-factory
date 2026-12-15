@@ -118,7 +118,7 @@ class CommunicationService:
         self,
         history: Sequence[AgentMessage],
         request: AgentMessage,
-        deliver: Callable[[NegotiationRequest], Awaitable[Payload]],
+        deliver: Callable[[NegotiationRequest], Awaitable[Payload | AgentMessage]],
     ) -> ExchangeResult:
         """Deliver a verified request to a local agent and record its reply."""
         if request.message_type != MessageType.REQUEST:
@@ -132,7 +132,12 @@ class CommunicationService:
             error = self._exchange_error(request_payload, exc)
         else:
             try:
-                reply = self.factory.reply(request, MessageType.PROPOSAL, response)
+                if isinstance(response, AgentMessage):
+                    if response.message_type != MessageType.PROPOSAL:
+                        raise ValueError("Expected a proposal from the remote agent.")
+                    reply = response
+                else:
+                    reply = self.factory.reply(request, MessageType.PROPOSAL, response)
                 updated = self.record(history, reply)
             except (ValueError, TypeError) as exc:
                 error = self._exchange_error(request_payload, exc, code="invalid_reply")
