@@ -31,6 +31,8 @@ def create_industrial_graph(
     coordinator_timeout: float = 150.0,
     communication_service: CommunicationService | None = None,
     negotiation_policy: NegotiationPolicy | None = None,
+    checkpointer=None,
+    interrupt_before: list[str] | None = None,
 ):
     """Build the sequential workflow with native async and legacy sync entry points."""
     for label, timeout in (
@@ -68,4 +70,4 @@ def create_industrial_graph(
         builder.add_edge(previous, name)
         previous = name
     builder.add_edge(previous, END)
-    return builder.compile()
+    return builder.compile(checkpointer=checkpointer, interrupt_before=interrupt_before)

@@ -24,6 +24,9 @@ dependencies = [
     "a2a-sdk>=0.3.26,<0.4",
     "mcp>=1.28,<2",
     "langgraph>=1,<2",
+    "langgraph-checkpoint>=4.3.1,<5",
+    "langgraph-checkpoint-sqlite>=3.2,<4",
+    "aiosqlite>=0.20,<1",
 ]
 
 [project.optional-dependencies]
