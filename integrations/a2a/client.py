@@ -1,4 +1,5 @@
 import asyncio
+import json
 from math import isfinite
 from uuid import uuid4
 
@@ -27,6 +28,16 @@ def _origin(url: httpx.URL) -> tuple:
 
 class RemoteAgentError(ValueError):
     """Remote agent failed to provide the expected business result."""
+
+
+async def _check_rpc_reply(response: httpx.Response) -> None:
+    if response.request.method != "POST" or not response.is_success:
+        return
+    await response.aread()
+    sent = json.loads(response.request.content)
+    reply = response.json()
+    if not isinstance(reply, dict) or reply.get("id") != sent["id"]:
+        raise RemoteAgentError("JSON-RPC reply identifier does not match the request.")
 
 
 class A2AAgentClient:
@@ -59,22 +70,34 @@ class A2AAgentClient:
     async def _discover(self, http: httpx.AsyncClient, skill: str) -> AgentCard:
         card = await A2ACardResolver(http, str(self.base_url)).get_agent_card()
         endpoint = httpx.URL(card.url)
+        selected = next((item for item in card.skills if item.id == skill), None)
         if (
             _origin(endpoint) != _origin(self.base_url)
             or endpoint.userinfo
             or endpoint.fragment
             or card.preferred_transport != "JSONRPC"
             or not card.protocol_version.startswith("0.3.")
-            or not any(item.id == skill for item in card.skills)
+            or selected is None
         ):
             raise RemoteAgentError("Unexpected agent endpoint, protocol, or skill.")
+        if "application/json" not in (
+            selected.input_modes or card.default_input_modes
+        ) or "application/json" not in (
+            selected.output_modes or card.default_output_modes
+        ):
+            raise RemoteAgentError(
+                "A2A skill does not advertise structured JSON modes."
+            )
         return card
 
     async def discover(self, skill: str) -> AgentCard:
         async with (
             asyncio.timeout(self.timeout),
             httpx.AsyncClient(
-                timeout=self.timeout, trust_env=False, transport=self.transport
+                timeout=self.timeout,
+                trust_env=False,
+                transport=self.transport,
+                event_hooks={"response": [_check_rpc_reply]},
             ) as http,
         ):
             return await self._discover(http, skill)
@@ -86,7 +109,10 @@ class A2AAgentClient:
         async with (
             asyncio.timeout(self.timeout),
             httpx.AsyncClient(
-                timeout=self.timeout, trust_env=False, transport=self.transport
+                timeout=self.timeout,
+                trust_env=False,
+                transport=self.transport,
+                event_hooks={"response": [_check_rpc_reply]},
             ) as http,
         ):
             card = await self._discover(http, skill)

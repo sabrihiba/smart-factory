@@ -129,8 +129,10 @@ before using an MCP result in an advisory analysis.
 
 ### A2A Integration
 
-A2A messages and tasks will transport structured
-business information between agents.
+A2A messages and task artifacts carry structured business data in a JSON
+DataPart. Requests identify the skill and input; replies identify the
+original A2A message and the output. Proposal exchanges also preserve
+the original business envelope and its identifiers.
 
 Existing business contracts include:
 

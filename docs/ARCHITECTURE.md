@@ -84,10 +84,12 @@ deterministic validation and approval policies.
 
 ### Agent-to-Agent Protocol (A2A)
 
-A2A will enable standardized communication between
-independently deployed agents.
+A2A 0.3 JSON-RPC adapters support explicitly configured agent endpoints.
+The client discovers Agent Cards and skills, validates the origin and protocol,
+and reads correlated messages or completed task artifacts. Tests exercise
+temporary loopback endpoints with the existing mock agents.
 
-Planned capabilities:
+Coordinator-side capabilities:
 
 - Agent Cards.
 - Agent capability discovery.
@@ -319,9 +321,10 @@ alert prevents a decision. A failed coordinator uses the reactive fallback.
 A failed proposal or validation is excluded as other eligible operations proceed.
 See the [LangGraph workflow guide](learning/07_LANGGRAPH.md).
 
-Final negotiation, arbitration, persistent
-memory and human approval workflows will
-be introduced in subsequent stages.
+The integrated runtime enables bounded negotiation and deterministic
+arbitration. LangGraph can persist state to SQLite and interrupt for
+human approval. The simulation boundary reserves an eligible approved
+decision at most once per SQLite database.
 
 The LangGraph demonstration and MCP server use the shared demonstration
 context provider. A real simulator or backend can supply this provider's
