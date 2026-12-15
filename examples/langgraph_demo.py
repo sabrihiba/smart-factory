@@ -80,6 +80,14 @@ def print_result(result: IndustrialState) -> None:
     for issue in result["issues"]:
         print(f"Workflow issue in {issue['stage']}: {issue['error_type']}")
 
+    print(f"\n=== MESSAGE HISTORY ({result['correlation_id']}) ===")
+    for message in result["message_history"]:
+        print(
+            f"{message.message_type.value}: "
+            f"{message.sender.value} -> {message.recipient.value} "
+            f"(id={message.message_id}, reply_to={message.reply_to or '-'})"
+        )
+
 
 async def main() -> int:
     parser = argparse.ArgumentParser()

@@ -1,6 +1,7 @@
 from typing import Literal, NotRequired, TypedDict
 
 from shared.schemas import (
+    AgentMessage,
     AnomalyAlert,
     Decision,
     Machine,
@@ -32,6 +33,8 @@ class IndustrialState(TypedDict):
     current_schedule: ProductionSchedule
 
     # Generated during execution
+    correlation_id: NotRequired[str]
+    message_history: NotRequired[list[AgentMessage]]
     alert: NotRequired[AnomalyAlert | None]
     decision: NotRequired[Decision | None]
     negotiation_id: NotRequired[str | None]

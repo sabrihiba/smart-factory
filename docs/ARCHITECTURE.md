@@ -48,6 +48,17 @@ The communication contracts are defined in:
 - `shared/schemas/`
 - `shared/interfaces.py`
 
+Local planning and resource calls pass through a communication service. It
+wraps business requests and proposals in `AgentMessage`, checks the sender,
+recipient, correlation and business references, and records accepted messages
+in the current LangGraph state. Local agents still receive their existing
+Pydantic request and workflow context through their Python interfaces.
+
+The workflow records the supervision alert, the coordinator's initial decision,
+requests, proposals and structured errors. The history is scoped to one
+execution and provides duplicate detection within that execution. See the
+[inter-agent communication guide](learning/08_INTER_AGENT_COMMUNICATION.md).
+
 ## Agent Interoperability
 
 The system will progressively integrate two standardized

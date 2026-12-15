@@ -36,6 +36,7 @@ dev = [
 where = ["."]
 include = [
     "agents*",
+    "communication*",
     "orchestration*",
     "negotiation*",
     "simulation*",

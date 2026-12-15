@@ -5,6 +5,7 @@ from langchain_core.runnables import RunnableLambda
 from langgraph.graph import END, START, StateGraph
 
 from agents.coordinator.async_compat import run_sync
+from communication.service import CommunicationService
 from orchestration.nodes import AsyncCoordinator, IndustrialNodes
 from orchestration.state import IndustrialState
 from shared.interfaces import (
@@ -27,6 +28,7 @@ def create_industrial_graph(
     *,
     agent_timeout: float = 30.0,
     coordinator_timeout: float = 150.0,
+    communication_service: CommunicationService | None = None,
 ):
     """Build the sequential workflow with native async and legacy sync entry points."""
     for label, timeout in (
@@ -43,6 +45,7 @@ def create_industrial_graph(
         resource_agent=resource_agent,
         agent_timeout=agent_timeout,
         coordinator_timeout=coordinator_timeout,
+        communication_service=communication_service,
     )
     builder = StateGraph(IndustrialState)
     previous = START

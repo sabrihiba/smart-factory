@@ -33,4 +33,5 @@ See the [learning roadmap](docs/learning/LEARNING_ROADMAP.md), the
 [async coordinator guide](docs/learning/01_ASYNC_ARCHITECTURE.md), and the
 [MCP session and context guide](docs/learning/02_MCP_REFACTORING.md). The
 [LangGraph guide](docs/learning/07_LANGGRAPH.md) explains the workflow and its
-streaming demo.
+streaming demo. The demo also prints each workflow's message history. See the
+[inter-agent communication guide](docs/learning/08_INTER_AGENT_COMMUNICATION.md).
