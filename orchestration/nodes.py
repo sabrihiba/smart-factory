@@ -6,20 +6,29 @@ from time import time
 from typing import Any, Protocol
 from uuid import uuid4
 
+from langgraph.types import interrupt
+
 from agents.coordinator.async_compat import BlockingCallAdapter
 from agents.coordinator.reactive_agent import ReactiveCoordinatorAgent
 from communication.payloads import ErrorPayload, ProposalDisposition
 from communication.service import CommunicationService
 from negotiation.arbitration import NegotiationPolicy, allocation, rank_proposals
+from orchestration.approval import ApprovalPolicy, ApprovalRequest, authorized_candidate
 from orchestration.state import IndustrialState, WorkflowIssue
-from shared.enums import AgentType, DecisionStatus, MessageType, Severity
+from shared.enums import ActionType, AgentType, DecisionStatus, MessageType, Severity
 from shared.interfaces import (
     CoordinatorAgentInterface,
     PlanningAgentInterface,
     ResourceAgentInterface,
     SupervisionAgentInterface,
 )
-from shared.schemas import AgentMessage, AnomalyAlert, Decision, NegotiationRequest
+from shared.schemas import (
+    AgentMessage,
+    AnomalyAlert,
+    Decision,
+    NegotiationRequest,
+    ProposedAction,
+)
 
 
 class AsyncCoordinator(Protocol):
@@ -38,6 +47,7 @@ class IndustrialNodes:
         coordinator_timeout: float,
         communication_service: CommunicationService | None = None,
         negotiation_policy: NegotiationPolicy | None = None,
+        approval_policy: ApprovalPolicy | None = None,
     ):
         self.supervision_agent = supervision_agent
         self.coordinator_agent = coordinator_agent
@@ -46,6 +56,7 @@ class IndustrialNodes:
         self.agent_timeout = agent_timeout
         self.coordinator_timeout = coordinator_timeout
         self._negotiation_policy = negotiation_policy
+        self._approval_policy = approval_policy
         self._communication = (
             communication_service
             if communication_service is not None
@@ -112,6 +123,9 @@ class IndustrialNodes:
             "negotiation_rounds": [],
             "negotiation_outcome": None,
             "negotiation_deadline": None,
+            "protective_actions": [],
+            "approval_request": None,
+            "approval_audit": [],
         }
         reading = state["sensor_reading"]
         try:
@@ -138,6 +152,14 @@ class IndustrialNodes:
             )
             update["message_history"] = self._communication.record([], message)
             update["alert"] = alert
+            if alert.severity == Severity.CRITICAL and any(
+                machine.machine_id == alert.machine_id for machine in state["machines"]
+            ):
+                update["protective_actions"] = [
+                    ProposedAction(
+                        action_type=ActionType.STOP_MACHINE, machine_id=alert.machine_id
+                    )
+                ]
         except Exception as exc:
             update["issues"] = [
                 {"stage": "supervision", "error_type": type(exc).__name__}
@@ -542,4 +564,111 @@ class IndustrialNodes:
             "issues": current["issues"],
             "negotiation_rounds": rounds,
             "negotiation_outcome": outcome,
+        }
+
+    async def prepare_approval_node(
+        self, state: IndustrialState, *, legacy: bool = False
+    ) -> dict:
+        policy = self._approval_policy
+        decision = state["decision"]
+        if policy is None or decision is None:
+            return {}
+        try:
+            authorized_candidate(state)
+        except ValueError:
+            return {
+                "decision": decision.model_copy(
+                    update={
+                        "status": DecisionStatus.REJECTED,
+                        "actions": state["protective_actions"]
+                        or [
+                            ProposedAction(
+                                action_type=ActionType.REQUEST_HUMAN_APPROVAL
+                            )
+                        ],
+                        "selected_proposal_id": None,
+                        "approved_by": None,
+                        "requires_human_approval": True,
+                        "explanation": "Action guardrails rejected this decision.",
+                    }
+                )
+            }
+        if not decision.requires_human_approval:
+            return {}
+        return {"approval_request": policy.request(decision).model_dump(mode="json")}
+
+    async def human_approval_node(
+        self, state: IndustrialState, *, legacy: bool = False
+    ) -> dict:
+        policy = self._approval_policy
+        decision = state["decision"]
+        raw_request = state["approval_request"]
+        if policy is None or decision is None or raw_request is None:
+            return {}
+        request = ApprovalRequest.model_validate(raw_request)
+        outcome = "expired"
+        approver = None
+        context_revision = None
+        while policy.now() < request.expires_at:
+            response = interrupt(raw_request)
+            if policy.now() >= request.expires_at:
+                break
+            try:
+                proof = policy.verify(request, response)
+            except (ValueError, PermissionError):
+                continue
+            approver = proof.approver
+            outcome = "rejected"
+            if proof.approved:
+                try:
+                    candidate = authorized_candidate(state)
+                    if candidate is not None:
+                        async with asyncio.timeout(self.agent_timeout):
+                            current, context_revision = await policy.live_context(state)
+                            if not rank_proposals(
+                                current, [candidate], NegotiationPolicy()
+                            ):
+                                raise ValueError("Candidate is no longer feasible.")
+                            eligible = await self._call(
+                                self.resource_agent.validate_proposal,
+                                self._resource_calls,
+                                proposal=candidate,
+                                machines=current["machines"],
+                                operations=current["operations"],
+                                current_schedule=current["current_schedule"],
+                                timeout=self.agent_timeout,
+                                legacy=legacy,
+                            )
+                            if eligible is not True:
+                                raise ValueError(
+                                    "Resources no longer validate the candidate."
+                                )
+                except Exception:
+                    outcome = "failed_revalidation"
+                else:
+                    outcome = (
+                        "approved" if policy.now() < request.expires_at else "expired"
+                    )
+            break
+        approved = outcome == "approved"
+        audit = {
+            "request_id": request.request_id,
+            "decision_id": decision.decision_id,
+            "approver": approver,
+            "outcome": outcome,
+            "timestamp": policy.now().isoformat(),
+            "expires_at": request.expires_at.isoformat(),
+            "context_revision": context_revision,
+        }
+        return {
+            "decision": decision.model_copy(
+                update={
+                    "status": DecisionStatus.APPROVED
+                    if approved
+                    else DecisionStatus.REJECTED,
+                    "approved_by": approver if approved else None,
+                }
+            ),
+            "approval_request": None,
+            "approval_audit": [*state["approval_audit"], audit],
         }

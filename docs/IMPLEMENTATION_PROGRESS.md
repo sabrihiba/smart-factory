@@ -7,7 +7,8 @@ Phase 8 intégrée à develop avec la PR #13 (`05497f1`).
 | 8 bis | PARTIALLY IMPLEMENTED | feature/a2a-integration |
 | 9 | COMPLETED AND TESTED | feature/negotiation-arbitration |
 | 10 | COMPLETED AND TESTED | feature/workflow-persistence |
-| 11, 12, 12 bis | NOT STARTED | À suivre |
+| 11 | COMPLETED AND TESTED | feature/guardrails-human-approval |
+| 12, 12 bis | NOT STARTED | À suivre |
 
 SDK A2A 0.3.26 et JSON-RPC. Adaptateurs injectés dans le graphe. 136 tests réussis, Ruff et pip check réussis. Les tests passent par un transport HTTP simulé. Serveur temporaire réseau et intégrations métier réelles à vérifier.
 
@@ -19,4 +20,8 @@ Phase 9 publiée (commit `fe26634`, PR #15).
 
 Phase 10. Checkpoints LangGraph en mémoire et SQLite, reprise après réouverture et vérification des threads. 141 tests réussis avec un dossier temporaire neuf, Ruff et pip check réussis.
 
-Étape suivante. Approbation humaine et réservation unique des décisions.
+Phase 10 publiée (commit `93a6f90`, PR #16).
+
+Phase 11. Protection simulée disponible dès la supervision, interruption, preuves d'approbation et réservation SQLite unique. 145 tests de régression réussis et 4 tests ciblés réussis après contrôle d'expiration à la réservation. Ruff et pip check réussis.
+
+Étape suivante. Assembler les intégrations disponibles et inventorier les dépendances métier absentes.
