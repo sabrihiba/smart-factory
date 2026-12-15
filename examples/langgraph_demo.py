@@ -16,6 +16,7 @@ from agents.mocks import (
 )
 from integrations.mcp.client import IndustrialMCPClient
 from integrations.mcp.demo_context import create_demo_provider
+from negotiation.arbitration import NegotiationPolicy
 from orchestration.graph import create_industrial_graph
 from orchestration.state import IndustrialState
 from shared.enums import Severity
@@ -103,6 +104,7 @@ async def main() -> int:
     parser.add_argument(
         "--stream", action="store_true", help="Show each node as it completes."
     )
+    parser.add_argument("--negotiate", action="store_true")
     args = parser.parse_args()
     severity = Severity(args.severity)
     snapshot = create_demo_provider(severity).snapshot()
@@ -121,6 +123,7 @@ async def main() -> int:
             coordinator_agent=coordinator,
             planning_agent=MockPlanningAgent(),
             resource_agent=MockResourceAgent(),
+            negotiation_policy=NegotiationPolicy() if args.negotiate else None,
         )
         print("=== LANGGRAPH WORKFLOW ===")
         print(graph.get_graph().draw_mermaid())

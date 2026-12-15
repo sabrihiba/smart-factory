@@ -126,6 +126,11 @@ class CommunicationService:
         history = self.record(history, request)
         request = history[-1]
         request_payload = NegotiationRequest.model_validate(request.payload)
+        kind = (
+            MessageType.COUNTER_PROPOSAL
+            if request_payload.round_number > 1
+            else MessageType.PROPOSAL
+        )
         try:
             response = await deliver(request_payload.model_copy(deep=True))
         except Exception as exc:
@@ -133,11 +138,11 @@ class CommunicationService:
         else:
             try:
                 if isinstance(response, AgentMessage):
-                    if response.message_type != MessageType.PROPOSAL:
+                    if response.message_type != kind:
                         raise ValueError("Expected a proposal from the remote agent.")
                     reply = response
                 else:
-                    reply = self.factory.reply(request, MessageType.PROPOSAL, response)
+                    reply = self.factory.reply(request, kind, response)
                 updated = self.record(history, reply)
             except (ValueError, TypeError) as exc:
                 error = self._exchange_error(request_payload, exc, code="invalid_reply")
