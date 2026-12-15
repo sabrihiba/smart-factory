@@ -9,6 +9,7 @@ from shared.schemas import (
     ProductionOrder,
     ProductionSchedule,
     Proposal,
+    ProposedAction,
     SensorReading,
 )
 
@@ -45,3 +46,6 @@ class IndustrialState(TypedDict):
     negotiation_rounds: NotRequired[list[dict]]
     negotiation_outcome: NotRequired[str | None]
     negotiation_deadline: NotRequired[float | None]
+    protective_actions: NotRequired[list[ProposedAction]]
+    approval_request: NotRequired[dict | None]
+    approval_audit: NotRequired[list[dict]]
