@@ -6,6 +6,7 @@ from langgraph.graph import END, START, StateGraph
 
 from agents.coordinator.async_compat import run_sync
 from communication.service import CommunicationService
+from negotiation.arbitration import NegotiationPolicy
 from orchestration.nodes import AsyncCoordinator, IndustrialNodes
 from orchestration.state import IndustrialState
 from shared.interfaces import (
@@ -29,6 +30,7 @@ def create_industrial_graph(
     agent_timeout: float = 30.0,
     coordinator_timeout: float = 150.0,
     communication_service: CommunicationService | None = None,
+    negotiation_policy: NegotiationPolicy | None = None,
 ):
     """Build the sequential workflow with native async and legacy sync entry points."""
     for label, timeout in (
@@ -46,16 +48,20 @@ def create_industrial_graph(
         agent_timeout=agent_timeout,
         coordinator_timeout=coordinator_timeout,
         communication_service=communication_service,
+        negotiation_policy=negotiation_policy,
     )
     builder = StateGraph(IndustrialState)
     previous = START
-    for name, node in (
+    steps = [
         ("supervision", nodes.supervision_node),
         ("coordinator", nodes.coordinator_node),
         ("planning", nodes.planning_node),
         ("resources", nodes.resources_node),
         ("validation", nodes.validation_node),
-    ):
+    ]
+    if negotiation_policy is not None:
+        steps.append(("arbitration", nodes.arbitration_node))
+    for name, node in steps:
         builder.add_node(
             name, RunnableLambda(partial(_invoke_sync, node), afunc=node, name=name)
         )

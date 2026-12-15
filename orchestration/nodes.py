@@ -2,13 +2,15 @@ import asyncio
 from collections.abc import Callable
 from copy import deepcopy
 from inspect import isawaitable, iscoroutinefunction
+from time import time
 from typing import Any, Protocol
 from uuid import uuid4
 
 from agents.coordinator.async_compat import BlockingCallAdapter
 from agents.coordinator.reactive_agent import ReactiveCoordinatorAgent
-from communication.payloads import ErrorPayload
+from communication.payloads import ErrorPayload, ProposalDisposition
 from communication.service import CommunicationService
+from negotiation.arbitration import NegotiationPolicy, allocation, rank_proposals
 from orchestration.state import IndustrialState, WorkflowIssue
 from shared.enums import AgentType, DecisionStatus, MessageType, Severity
 from shared.interfaces import (
@@ -35,6 +37,7 @@ class IndustrialNodes:
         agent_timeout: float,
         coordinator_timeout: float,
         communication_service: CommunicationService | None = None,
+        negotiation_policy: NegotiationPolicy | None = None,
     ):
         self.supervision_agent = supervision_agent
         self.coordinator_agent = coordinator_agent
@@ -42,6 +45,7 @@ class IndustrialNodes:
         self.resource_agent = resource_agent
         self.agent_timeout = agent_timeout
         self.coordinator_timeout = coordinator_timeout
+        self._negotiation_policy = negotiation_policy
         self._communication = (
             communication_service
             if communication_service is not None
@@ -62,6 +66,8 @@ class IndustrialNodes:
         legacy: bool,
         **kwargs: Any,
     ) -> Any:
+        if timeout <= 0:
+            raise TimeoutError
         async with asyncio.timeout(timeout):
             args, kwargs = deepcopy((args, kwargs))
             if iscoroutinefunction(operation):
@@ -103,6 +109,9 @@ class IndustrialNodes:
             "proposals": [],
             "valid_proposals": [],
             "issues": [],
+            "negotiation_rounds": [],
+            "negotiation_outcome": None,
+            "negotiation_deadline": None,
         }
         reading = state["sensor_reading"]
         try:
@@ -210,6 +219,7 @@ class IndustrialNodes:
         negotiation_id = str(uuid4())
         if consult:
             decision = decision.model_copy(update={"negotiation_id": negotiation_id})
+        policy = self._negotiation_policy
         decision_message = self._communication.factory.reply(
             alert_message, MessageType.DECISION, decision
         )
@@ -217,6 +227,9 @@ class IndustrialNodes:
             "decision": decision,
             "negotiation_id": negotiation_id,
             "consult_specialists": consult,
+            "negotiation_deadline": time() + policy.timeout
+            if consult and policy
+            else None,
             "issues": issues,
             "message_history": self._communication.record(history, decision_message),
         }
@@ -255,6 +268,8 @@ class IndustrialNodes:
         adapter: BlockingCallAdapter,
         objective: str,
         legacy: bool,
+        round_number: int = 1,
+        constraints: list[str] | None = None,
         **kwargs: Any,
     ) -> dict:
         if not state["consult_specialists"]:
@@ -268,6 +283,8 @@ class IndustrialNodes:
             machine_id=alert.machine_id,
             recipient=recipient,
             objective=objective,
+            round_number=round_number,
+            constraints=constraints or [],
         )
         request_message = self._communication.factory.create(
             MessageType.REQUEST,
@@ -291,7 +308,7 @@ class IndustrialNodes:
                 machines=state["machines"],
                 operations=state["operations"],
                 current_schedule=state["current_schedule"],
-                timeout=self.agent_timeout,
+                timeout=self._remaining_agent_time(state),
                 legacy=legacy,
                 **request_input,
                 **kwargs,
@@ -337,7 +354,7 @@ class IndustrialNodes:
                     machines=state["machines"],
                     operations=state["operations"],
                     current_schedule=state["current_schedule"],
-                    timeout=self.agent_timeout,
+                    timeout=self._remaining_agent_time(state),
                     legacy=legacy,
                 )
                 if not isinstance(accepted, bool):
@@ -371,4 +388,158 @@ class IndustrialNodes:
             "valid_proposals": valid_proposals,
             "issues": issues,
             "message_history": history,
+        }
+
+    def _remaining_agent_time(self, state: IndustrialState) -> float:
+        deadline = state.get("negotiation_deadline")
+        return (
+            self.agent_timeout
+            if deadline is None
+            else min(self.agent_timeout, deadline - time())
+        )
+
+    async def arbitration_node(
+        self, state: IndustrialState, *, legacy: bool = False
+    ) -> dict:
+        policy = self._negotiation_policy
+        if policy is None or not state["consult_specialists"]:
+            return {}
+        decision = state["decision"]
+        assert decision is not None
+        current = dict(state)
+        rounds = []
+        ranked = []
+        outcome = "no_feasible_proposal"
+        try:
+            deadline = state.get("negotiation_deadline")
+            remaining = policy.timeout if deadline is None else deadline - time()
+            if remaining <= 0:
+                raise TimeoutError
+            async with asyncio.timeout(remaining):
+                for number in range(1, policy.max_rounds + 1):
+                    eligible = rank_proposals(
+                        current, current["valid_proposals"], policy
+                    )
+                    latest = [
+                        proposal
+                        for proposal in eligible
+                        if proposal.round_number == number
+                    ]
+                    if latest:
+                        ranked = latest
+                    alternatives = {allocation(item) for item in latest}
+                    conflict = len(alternatives) > 1
+                    rounds.append(
+                        {
+                            "round_number": number,
+                            "eligible_proposal_ids": [
+                                item.proposal_id for item in latest
+                            ],
+                            "conflict": conflict,
+                        }
+                    )
+                    if latest and not conflict or number == policy.max_rounds:
+                        break
+                    constraints = [
+                        "Address competing allocations using the current context."
+                        if conflict
+                        else "Return a feasible alternative if one is available."
+                    ]
+                    for agent, role, adapter, extra in (
+                        (
+                            self.planning_agent,
+                            AgentType.PLANNING,
+                            self._planning_calls,
+                            {"orders": current["orders"]},
+                        ),
+                        (
+                            self.resource_agent,
+                            AgentType.RESOURCES,
+                            self._resource_calls,
+                            {},
+                        ),
+                    ):
+                        current.update(
+                            await self._propose(
+                                current,
+                                agent=agent,
+                                recipient=role,
+                                adapter=adapter,
+                                objective="Submit a counter-proposal.",
+                                round_number=number + 1,
+                                constraints=constraints,
+                                legacy=legacy,
+                                **extra,
+                            )
+                        )
+                    previous = [
+                        p
+                        for p in current["valid_proposals"]
+                        if p.round_number <= number
+                    ]
+                    new_round = dict(current)
+                    new_round["proposals"] = [
+                        p for p in current["proposals"] if p.round_number == number + 1
+                    ]
+                    current.update(await self.validation_node(new_round, legacy=legacy))
+                    current["valid_proposals"] = previous + current["valid_proposals"]
+        except TimeoutError:
+            ranked = []
+            outcome = "timed_out"
+        history = current["message_history"]
+        winner = ranked[0] if ranked else None
+        if winner is not None:
+            outcome = "selected"
+            decision = decision.model_copy(
+                update={
+                    "selected_proposal_id": winner.proposal_id,
+                    "actions": [*decision.actions, *winner.actions],
+                    "estimated_delay_minutes": winner.estimated_delay_minutes,
+                    "requires_human_approval": True,
+                    "explanation": decision.explanation
+                    + " Deterministic arbitration selected a candidate.",
+                }
+            )
+        else:
+            decision = decision.model_copy(
+                update={
+                    "requires_human_approval": True,
+                    "explanation": decision.explanation
+                    + " No alternative selected; human review required.",
+                }
+            )
+        for message in tuple(history):
+            if message.message_type not in {
+                MessageType.PROPOSAL,
+                MessageType.COUNTER_PROPOSAL,
+            }:
+                continue
+            selected = bool(
+                winner and winner.proposal_id == message.payload["proposal_id"]
+            )
+            disposition = ProposalDisposition.model_validate(
+                {
+                    key: message.payload[key]
+                    for key in (
+                        "proposal_id",
+                        "request_id",
+                        "negotiation_id",
+                        "round_number",
+                    )
+                }
+            )
+            entry = self._communication.factory.reply(
+                message,
+                MessageType.ACCEPT if selected else MessageType.REJECT,
+                disposition,
+            )
+            history = self._communication.record(history, entry)
+        return {
+            "decision": decision,
+            "message_history": history,
+            "proposals": current["proposals"],
+            "valid_proposals": current["valid_proposals"],
+            "issues": current["issues"],
+            "negotiation_rounds": rounds,
+            "negotiation_outcome": outcome,
         }

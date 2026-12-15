@@ -42,3 +42,6 @@ class IndustrialState(TypedDict):
     proposals: NotRequired[list[Proposal]]
     valid_proposals: NotRequired[list[Proposal]]
     issues: NotRequired[list[WorkflowIssue]]
+    negotiation_rounds: NotRequired[list[dict]]
+    negotiation_outcome: NotRequired[str | None]
+    negotiation_deadline: NotRequired[float | None]
