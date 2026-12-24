@@ -76,6 +76,21 @@ These labels represent the target classification categories. Their definitions a
 - Agent proposals must be independently validated before execution.
 - Message payloads must be validated against the corresponding schema.
 
+## Local Agent Messages
+
+Each `AgentMessage` has its own `message_id`. The messages in one workflow
+share a `correlation_id`. A decision replies to the supervision alert. A
+proposal or failed request replies to the original request through `reply_to`,
+which contains the parent's `message_id`. The proposal payload references the
+business `request_id`, `negotiation_id` and `round_number`.
+
+The communication layer checks both the envelope and the business payload
+before the workflow accepts a response. It rejects duplicate message IDs,
+duplicate business IDs and a second reply to a parent message in the same
+workflow. `ErrorPayload` and `ProposalDisposition` are communication-layer
+payloads. Existing shared schemas and agent interfaces still carry the
+business data.
+
 ## Protocol Interoperability
 
 The shared Pydantic schemas define the business
@@ -92,10 +107,32 @@ to the coordinator agent.
 Tool inputs and outputs must respect the relevant
 shared schemas.
 
+### Implemented MCP Tools
+
+- get_machine_status(machine_id: str)
+- get_sensor_readings(machine_id: str)
+- get_available_machines()
+- get_compatible_machines(operation_type: str)
+- get_current_schedule()
+
+All tools are read-only.
+
+The MCP server reuses existing industrial schemas
+and tool implementations.
+
+The local transports are `stdio` and Streamable HTTP. Tool outputs retain
+their business fields. MCP results also carry `_meta.smart_factory_context`
+with the snapshot's `revision` and its UTC `captured_at` time. This is
+transport metadata and is separate from the shared Pydantic business schemas.
+The coordinator rejects missing, stale or mismatched context metadata
+before using an MCP result in an advisory analysis.
+
 ### A2A Integration
 
-A2A messages and tasks will transport structured
-business information between agents.
+A2A messages and task artifacts carry structured business data in a JSON
+DataPart. Requests identify the skill and input; replies identify the
+original A2A message and the output. Proposal exchanges also preserve
+the original business envelope and its identifiers.
 
 Existing business contracts include:
 
