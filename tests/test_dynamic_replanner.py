@@ -199,3 +199,20 @@ def test_rejects_unknown_completed_operation():
             completed_operation_ids={"OP999"},
             now=INCIDENT_TIME,
         )
+
+
+def test_preserves_machine_conflict_free_global_plan():
+    result, _, _ = run_replanner()
+
+    ordered = sorted(
+        result.assignments,
+        key=lambda assignment: assignment.start_time,
+    )
+
+    for index, first in enumerate(ordered):
+        for second in ordered[index + 1:]:
+            if first.machine_id == second.machine_id:
+                assert (
+                    first.end_time <= second.start_time
+                    or second.end_time <= first.start_time
+                )

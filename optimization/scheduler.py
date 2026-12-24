@@ -14,11 +14,32 @@ from shared.schemas.production import (
 )
 
 
+class ScheduleSolverError(RuntimeError):
+    """Erreur de résolution accompagnée du statut CP-SAT."""
+
+    def __init__(self, status: str, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+class InfeasibleScheduleError(ValueError):
+    """Erreur levée lorsqu'aucune affectation ne satisfait les contraintes."""
+
+    def __init__(self, status: str, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+class ScheduleSolverLimitError(ScheduleSolverError):
+    """Erreur levée lorsque le temps limite est atteint sans solution."""
+
+
 def create_schedule(
     orders: list[ProductionOrder],
     operations: list[ProductionOperation],
     machines: list[Machine],
     start_time: datetime,
+    max_time_seconds: float = 10.0,
 ) -> ProductionSchedule:
     """Calcule un planning simple avec OR-Tools CP-SAT."""
 
@@ -27,6 +48,9 @@ def create_schedule(
 
     if start_time.tzinfo is None:
         raise ValueError("start_time doit avoir un fuseau horaire.")
+
+    if max_time_seconds <= 0:
+        raise ValueError("max_time_seconds doit être strictement positif.")
 
     start_time = start_time.astimezone(timezone.utc)
 
@@ -50,6 +74,8 @@ def create_schedule(
 
         if not op.duration_minutes.is_integer():
             raise ValueError("Les durées doivent être entières en v1.")
+        if op.duration_minutes <= 0:
+            raise ValueError("Les durées doivent être strictement positives.")
 
         durations[op.operation_id] = int(op.duration_minutes)
         grouped[op.order_id].append(op)
@@ -57,6 +83,11 @@ def create_schedule(
     for order_id in order_map:
         if order_id not in grouped:
             raise ValueError(f"Aucune opération pour {order_id}")
+        sequences = [op.sequence for op in grouped[order_id]]
+        if len(sequences) != len(set(sequences)):
+            raise ValueError(
+                f"Séquences d'opérations dupliquées pour {order_id}"
+            )
 
     # Hypothèse v1 : machines disponibles à vitesse normale.
     eligible_machines = {
@@ -113,8 +144,9 @@ def create_schedule(
             candidates.append(selected)
 
         if not candidates:
-            raise ValueError(
-                f"Aucune machine admissible pour {op_id}"
+            raise InfeasibleScheduleError(
+                "INFEASIBLE",
+                f"Aucune machine admissible pour {op_id}",
             )
 
         model.AddExactlyOne(candidates)
@@ -167,13 +199,22 @@ def create_schedule(
     model.Minimize(sum(delays))
 
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = 10.0
+    solver.parameters.max_time_in_seconds = max_time_seconds
 
     status = solver.Solve(model)
 
+    status_name = solver.StatusName(status)
+
+    if status == cp_model.INFEASIBLE:
+        raise InfeasibleScheduleError(
+            status_name,
+            f"Planning infaisable : {status_name}",
+        )
+
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        raise RuntimeError(
-            f"Planning non obtenu : {solver.StatusName(status)}"
+        raise ScheduleSolverLimitError(
+            status_name,
+            f"Planning non obtenu avant la limite de temps : {status_name}",
         )
 
     assignments = []

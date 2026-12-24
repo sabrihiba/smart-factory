@@ -3,7 +3,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from optimization.scheduler import create_schedule
+from optimization.scheduler import (
+    InfeasibleScheduleError,
+    create_schedule,
+)
 from shared.enums import MachineStatus
 from shared.schemas.machines import Machine
 from shared.schemas.production import (
@@ -153,4 +156,45 @@ def test_schedule_rejects_no_compatible_machine():
     ]
 
     with pytest.raises(ValueError, match="Aucune machine"):
+        create_schedule(orders, operations, machines, START)
+
+
+def test_schedule_rejects_infeasible_instance():
+    orders, operations, machines = scenario()
+
+    machines = [
+        make_machine(
+            "M1",
+            ["assembly"],
+            MachineStatus.UNAVAILABLE,
+        )
+    ]
+
+    for operation in operations:
+        operation.compatible_machine_ids = ["M1"]
+
+    with pytest.raises(InfeasibleScheduleError) as exc_info:
+        create_schedule(orders, operations, machines, START)
+
+    assert exc_info.value.status == "INFEASIBLE"
+
+
+def test_schedule_rejects_invalid_time_limit():
+    orders, operations, machines = scenario()
+
+    with pytest.raises(ValueError, match="strictement positif"):
+        create_schedule(
+            orders,
+            operations,
+            machines,
+            START,
+            max_time_seconds=0,
+        )
+
+
+def test_schedule_rejects_duplicate_sequences():
+    orders, operations, machines = scenario()
+    operations[1].sequence = operations[0].sequence
+
+    with pytest.raises(ValueError, match="Séquences.*dupliquées"):
         create_schedule(orders, operations, machines, START)

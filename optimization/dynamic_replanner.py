@@ -1,4 +1,5 @@
 
+from collections import defaultdict
 from datetime import datetime, timezone
 
 from optimization.resource_allocator import validate_allocation
@@ -63,6 +64,7 @@ def replan_after_incident(
     # Conserver les opérations déjà terminées.
     completed = []
     remaining = []
+    effectively_completed_ids = set(completed_operation_ids)
 
     for op in operations:
         assignment = original_assignments[op.operation_id]
@@ -70,13 +72,19 @@ def replan_after_incident(
         if assignment.order_id != op.order_id:
             raise ValueError("Commande incohérente dans le planning.")
 
-        if op.operation_id in completed_operation_ids:
+        is_completed = (
+            op.operation_id in completed_operation_ids
+            or assignment.end_time <= now
+        )
+
+        if is_completed:
             if assignment.end_time > now:
                 raise ValueError(
                     "Une opération déclarée terminée finit après now."
                 )
 
             completed.append(assignment)
+            effectively_completed_ids.add(op.operation_id)
         else:
             # Hypothèse v1 : aucune opération en cours
             # ne peut être interrompue ou transférée.
@@ -134,6 +142,64 @@ def replan_after_incident(
         completed + pending_assignments,
         key=lambda a: a.start_time,
     )
+
+    # Vérifier les conflits globaux sur toute la fusion historique/replanning.
+    assignments_by_machine = defaultdict(list)
+    assignments_by_operation = {
+        assignment.operation_id: assignment
+        for assignment in all_assignments
+    }
+
+    if len(assignments_by_operation) != len(all_assignments):
+        raise ValueError("Planning replanifié dupliqué.")
+
+    for assignment in all_assignments:
+        if assignment.machine_id == incident_machine_id:
+            if assignment.operation_id not in effectively_completed_ids:
+                raise ValueError(
+                    "Une opération replanifiée utilise la machine incidente."
+                )
+        assignments_by_machine[assignment.machine_id].append(assignment)
+
+    for machine_id, machine_assignments in assignments_by_machine.items():
+        ordered = sorted(
+            machine_assignments,
+            key=lambda assignment: assignment.start_time,
+        )
+        for before, after in zip(ordered, ordered[1:]):
+            if before.end_time > after.start_time:
+                raise ValueError(
+                    f"Conflit temporel sur la machine {machine_id}."
+                )
+
+    operations_by_order = defaultdict(list)
+    for operation in operations:
+        operations_by_order[operation.order_id].append(operation)
+
+    for order_operations in operations_by_order.values():
+        ordered_operations = sorted(
+            order_operations,
+            key=lambda operation: operation.sequence,
+        )
+        if len({op.sequence for op in ordered_operations}) != len(
+            ordered_operations
+        ):
+            raise ValueError("Séquences d'opérations dupliquées.")
+
+        for before, after in zip(
+            ordered_operations,
+            ordered_operations[1:],
+        ):
+            before_assignment = assignments_by_operation[
+                before.operation_id
+            ]
+            after_assignment = assignments_by_operation[
+                after.operation_id
+            ]
+            if before_assignment.end_time > after_assignment.start_time:
+                raise ValueError(
+                    "Conflit de précédence après replanification."
+                )
 
     # Recalculer le retard de chaque commande complète.
     total_delay = 0.0
