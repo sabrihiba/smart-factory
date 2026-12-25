@@ -105,7 +105,10 @@ class ResourceAgent:
         """Valide la proposition sans appliquer les actions au système."""
         del current_schedule
 
-        if proposal.agent != AgentType.RESOURCES or not proposal.feasible:
+        if (
+            proposal.agent not in {AgentType.PLANNING, AgentType.RESOURCES}
+            or not proposal.feasible
+        ):
             return False
 
         if proposal.proposed_schedule is None:

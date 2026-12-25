@@ -1,101 +1,83 @@
-# Guide d'apprentissage — périmètre Zakaria
+# Guide technique — périmètre Zakaria
 
 ## Objectif
 
-Ce guide décrit les moteurs d'optimisation du depot Smart Factory.
-Les fonctionnalités sont applicables à des données fictives ou simulées ;
-elles ne pilotent aucune machine réelle.
+Ce guide décrit les moteurs d'optimisation, l'API FastAPI, la persistance PostgreSQL/SQLite, le frontend React/TypeScript et le monitoring du lot Zakaria dans Smart Factory.
 
-## OR-Tools CP-SAT
+Les scénarios de planification opèrent sur des **données fictives ou simulées**. Le système ne pilote aucune machine industrielle réelle.
 
-OR-Tools est utilisé pour résoudre des problèmes combinatoires avec des
-variables entières. Le modèle actuel décide de :
+## Sources de données du projet
 
-- l'heure de debut de chaque operation ;
-- la machine affectee ;
-- le retard maximum et le retard total par commande.
+- **UCI Hydraulic Systems** (Houssam) : mesures physiques réelles externes destinées à la supervision ML. Les fichiers bruts (`TS1.txt`, `PS1.txt`, `VS1.txt`, `profile.txt`) ne sont **pas** inclus dans le dépôt Git. Le modèle XGBoost entraîné (`models/artifacts/cooler_raw_xgboost.json`) est fourni. Ce dataset ne contient pas les ordres ni les opérations nécessaires à CP-SAT.
+- **Contexte MCP / LangGraph** (`integrations/mcp/demo_context.py`, Hiba) : scénario fictif en mémoire (`M1`–`M4`, 1 ordre `ORD-001`, 1 opération `OP-001`).
+- **Scénario autonome Zakaria** (`examples/zakaria_demo_seed.py`) : données de production fictives (4 machines `DEMO-M1`–`DEMO-M4`, 3 ordres, 9 opérations), exécutées par un **véritable moteur OR-Tools CP-SAT** et persistées dans **PostgreSQL / SQLite**.
 
-Les contraintes dures actuelles sont la compatibilite operation-machine,
-la disponibilité, l'affectation unique, le non-chevauchement, la
-precedence et les échéances.
+## OR-Tools CP-SAT (`optimization/scheduler.py`)
 
-## Planning
+- Variables entières : heure de début, affectation machine, retard par commande.
+- Contraintes dures : compatibilité opération-machine bidirectionnelle, statut `AVAILABLE` et `speed_factor == 1.0`, affectation unique, non-chevauchement (`AddNoOverlap`), précédence par `sequence`, échéances.
+- Objectif actuel : `Minimize(sum(delays))` (priorités non pondérées tant que la règle métier n'est pas validée).
+- Identifiants uniques : `SCHEDULE-OPT-{uuid4()}`.
+- Gestion explicite des statuts : `OPTIMAL`, `FEASIBLE`, `INFEASIBLE` (`InfeasibleScheduleError`), `MODEL_INVALID` (`ScheduleSolverError`), `UNKNOWN` (`ScheduleSolverLimitError`, sans présumer systématiquement d'un timeout).
+- Validation indépendante post-résolution via `validate_allocation(...)`.
 
-`optimization/scheduler.py` fournit `create_schedule()`. Une durée non
-entiere est refusée en version 1. Le statut CP-SAT peut être optimal ou
-feasible. Une solution infaisable provoque `InfeasibleScheduleError`.
-Toute autre absence de solution, notamment une limite de temps,
-provoque `ScheduleSolverLimitError`.
+## Allocation & agents locaux
 
-La priorite des commandes n'est pas encore integrée. Tant que les règles
-industrielles ne sont pas confirmees, toutes les commandes ont le même
-poids dans l'objectif.
+- `optimization/resource_allocator.py` : `validate_allocation` et `reallocate_operation` (réaffectation locale déterministe sans déplacer les horaires).
+- `agents/planning/__init__.py` (`PlanningAgent`) : conforme à `PlanningAgentInterface`, retourne un `Proposal` déterministe et valide le planning produit.
+- `agents/resources/__init__.py` (`ResourceAgent`) : conforme à `ResourceAgentInterface`. `validate_proposal` accepte `AgentType.PLANNING` et `AgentType.RESOURCES` lorsque `feasible=True`, `proposed_schedule is not None` et `validate_allocation(...) == []`.
 
-## Allocation
+## Replanification dynamique (`optimization/dynamic_replanner.py`)
 
-`optimization/resource_allocator.py` valide les affectations et peut
-réaffecter une operation vers une machine compatible sans déplacer son
-horaire. Cette stratégie est locale : elle ne garantit pas un replanning
-global optimal.
+- Conserve les opérations terminées (`end_time <= now` ou dans `completed_operation_ids`).
+- Refuse les opérations en cours (`start_time < now` et non terminées) jusqu'à validation d'une politique métier.
+- Exclut temporairement la machine incidente via une copie en mémoire (`UNAVAILABLE`) **sans modifier son état réel en base** et **sans créer d'`AnomalyAlert`**.
+- Identifiant borné : `SCHEDULE-REPLAN-{uuid4()}` (remplace l'ancien suffixe cumulatif `-REPLANNED`).
+- Journal d'audit enrichi lors de l'appel API : `parent_schedule_id`, `incident_machine_id`, `incident_time_utc`, `completed_operation_ids`, `simulated: true`, `reassigned_operations_count`, `rescheduled_operations_count`, `version`, `total_delay_minutes`.
 
-## Replanification dynamique
+## Backend, persistance PostgreSQL & Alembic
 
-`optimization/dynamic_replanner.py` conserve les operations déclarees
-terminées, exclut la machine incidente et recalcule les operations
-restantes avec le moteur CP-SAT. Les operations dont l'execution a déjà
-commence sont refusees dans cette version ; l'arret ou le transfert
-nécessite une politique et une validation humaine.
+- `backend/config.py` : `DATABASE_URL` (défaut `sqlite:///./smart_factory.db`), `DATABASE_SCHEMA` (optionnel), `BACKEND_PORT` (`8000`), `CORS_ORIGINS` (`http://localhost:5173`).
+- `backend/database.py` : 9 tables propres au lot Zakaria (`machines`, `production_orders`, `production_operations`, `production_schedules`, `negotiation_requests`, `anomaly_alerts`, `proposals`, `decisions`, `audit_entries`). Driver `psycopg[binary]>=3.2,<4` déclaré dans `pyproject.toml`.
+- `backend/services.py` : `SQLAlchemyFactoryStore` (transactions, rollback, audit) et `FactoryStore` en mémoire (tests unitaires).
+- `alembic/` : migration initiale `0001_initial_backend_tables` ciblant uniquement `backend.database.Base.metadata`.
+- WebSocket `/ws/events` : diffuse uniquement après persistance réussie (`machine_updated`, `order_created`, `operation_created`, `schedule_updated`, `replanning_triggered`, etc.).
 
-## PlanningAgent
+## Frontend React / TypeScript & Gantt dynamique
 
-`agents/planning/` fournit une implementation locale conforme au
-contrat partagé `PlanningAgentInterface`. Elle utilise `create_schedule`
-et retourne un objet `Proposal`. Elle ne modifie jamais directement le
-planning ni une machine.
+- `frontend/src/api.ts` : client centralisé gérant les erreurs FastAPI `detail` (chaîne ou tableau `422`), non-JSON, réseau et `5xx` génériques.
+- `frontend/src/useFactorySocket.ts` : hook WebSocket unique avec reconnexion propre et nettoyage au démontage.
+- `frontend/src/App.tsx` : saisie `datetime-local` convertie en UTC ISO 8601, validation avant envoi, avertissement si l'instant de replanification précède le début du planning courant, et mention explicite du caractère simulé des pannes locales.
+- `frontend/src/components/GanttChart.tsx` : **3 catégories visuelles** avec légende et normalisation des dates (`Date.parse`) :
+  - **bleu** : opération inchangée ;
+  - **bleu clair pointillé** : horaire modifié uniquement ;
+  - **orange** : machine réaffectée.
 
-## ResourceAgent
+## Monitoring Prometheus & Grafana
 
-`agents/resources/` fournit une implementation locale conforme à
-`ResourceAgentInterface`. Elle recherche une autre machine compatible,
-valide le planning candidat et peut retourner une proposition ou une
-impossibilité argumentée. Elle ne contacte aucun coordinateur distant.
+- `/metrics` expose : `smart_factory_api_requests_total`, `smart_factory_http_request_duration_seconds`, `smart_factory_api_errors_total` (comptabilise aussi les `422` FastAPI sans double comptage, labels bornés), `smart_factory_optimization_seconds`, `smart_factory_optimizations_total`, `smart_factory_replannings_total`, `smart_factory_anomalies_total`, `smart_factory_ws_active_connections`.
+- Dashboard Grafana provisionné dans `monitoring/grafana/provisioning/dashboards/smart_factory_backend.json`.
 
-## Backend local
-
-`backend/app.py` expose les machines, commandes, opérations, plannings,
-anomalies, négociations, propositions et décisions en mémoire. Il fournit
-également `/health`, `/metrics` et un WebSocket `/ws/events`. Ces données
-sont locales et ne sont pas des mesures industrielles réelles.
-
-## Persistance locale
-
-`backend/database.py` utilise SQLAlchemy avec SQLite pour les tests et le
-développement local. Un PostgreSQL réel peut être ajouté ultérieurement
-via `DATABASE_URL`, sans modifier les moteurs métier.
-
-## Frontend
-
-`frontend/` est une application Vite, React et TypeScript. Elle lit
-l'API locale, affiche les états loading, erreur et empty, et reconnecte
-le WebSocket. Si l'API est indisponible, elle affiche explicitement des
-données fictives locales.
-
-## Hypothèses provisoires
-
-- `AVAILABLE` seulement pour une machine admissible.
-- `speed_factor == 1.0` seulement.
-- Durées entières en minutes.
-- Fuseaux horaires obligatoires et conversion UTC.
-- Priorités sans pondération jusqu'a validation.
-
-## Tests
-
-Depuis la racine du projet :
+## Commandes de test et de lancement
 
 ```powershell
-& .\.venv\Scripts\python.exe -m pytest tests/test_scheduler.py tests/test_resource_allocator.py tests/test_dynamic_replanner.py -q
-& .\.venv\Scripts\python.exe -m pytest -q
-& .\.venv\Scripts\python.exe -m ruff check .
-```
+# Python & tests (base de test isolée automatiquement via tests/conftest.py)
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,supervision]"
+.\.venv\Scripts\python.exe -m pytest -q -ra
+.\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m pip check
 
-Les tests utilisent uniquement des données fictives.
+# Frontend
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend test -- --run
+npm.cmd --prefix frontend run build
+npm.cmd --prefix frontend audit
+
+# Peuplement volontaire du scénario de démonstration (optionnel, sans doublons)
+.\.venv\Scripts\python.exe -m examples.zakaria_demo_seed --base-url http://127.0.0.1:8000
+
+# Docker Compose (SQLite persistant ou PostgreSQL isolé sur le port 5433)
+docker compose up --build
+$env:POSTGRES_PORT = "5433"
+docker compose -f docker-compose.yml -f docker-compose.postgres.yml up --build
+```

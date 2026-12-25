@@ -1,9 +1,11 @@
 
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 from ortools.sat.python import cp_model
 
+from optimization.resource_allocator import validate_allocation
 from shared.enums import MachineStatus
 from shared.schemas.machines import Machine
 from shared.schemas.production import (
@@ -211,10 +213,16 @@ def create_schedule(
             f"Planning infaisable : {status_name}",
         )
 
+    if status == cp_model.MODEL_INVALID:
+        raise ScheduleSolverError(
+            status_name,
+            f"Modèle CP-SAT invalide : {status_name}",
+        )
+
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         raise ScheduleSolverLimitError(
             status_name,
-            f"Planning non obtenu avant la limite de temps : {status_name}",
+            f"Aucune solution CP-SAT trouvée (statut : {status_name})",
         )
 
     assignments = []
@@ -244,10 +252,19 @@ def create_schedule(
 
     assignments.sort(key=lambda a: a.start_time)
 
-    return ProductionSchedule(
-        schedule_id="SCHEDULE-OPT-001",
+    schedule = ProductionSchedule(
+        schedule_id=f"SCHEDULE-OPT-{uuid4()}",
         assignments=assignments,
         total_delay_minutes=float(
             sum(solver.Value(delay) for delay in delays)
         ),
     )
+
+    validation_errors = validate_allocation(schedule, operations, machines)
+    if validation_errors:
+        raise ScheduleSolverError(
+            "INVALID_SOLUTION",
+            "Solution CP-SAT invalide : " + "; ".join(validation_errors),
+        )
+
+    return schedule

@@ -5,6 +5,8 @@ import pytest
 
 from optimization.scheduler import (
     InfeasibleScheduleError,
+    ScheduleSolverError,
+    ScheduleSolverLimitError,
     create_schedule,
 )
 from shared.enums import MachineStatus
@@ -198,3 +200,67 @@ def test_schedule_rejects_duplicate_sequences():
 
     with pytest.raises(ValueError, match="Séquences.*dupliquées"):
         create_schedule(orders, operations, machines, START)
+
+
+def test_schedule_generates_unique_schedule_ids():
+    from uuid import UUID
+
+    orders, operations, machines = scenario()
+
+    first = create_schedule(orders, operations, machines, START)
+    second = create_schedule(orders, operations, machines, START)
+
+    assert first.schedule_id != second.schedule_id
+    assert first.schedule_id.startswith("SCHEDULE-OPT-")
+    UUID(first.schedule_id.removeprefix("SCHEDULE-OPT-"))
+    UUID(second.schedule_id.removeprefix("SCHEDULE-OPT-"))
+
+
+def test_schedule_handles_model_invalid_and_unknown_status(monkeypatch):
+    from ortools.sat.python import cp_model
+
+    orders, operations, machines = scenario()
+
+    class FakeModelInvalidSolver:
+        def __init__(self):
+            self.parameters = type("Params", (), {"max_time_in_seconds": 0.0})()
+
+        def Solve(self, _model):
+            return cp_model.MODEL_INVALID
+
+        def StatusName(self, _status):
+            return "MODEL_INVALID"
+
+    monkeypatch.setattr(cp_model, "CpSolver", FakeModelInvalidSolver)
+    with pytest.raises(ScheduleSolverError) as exc_info:
+        create_schedule(orders, operations, machines, START)
+    assert exc_info.value.status == "MODEL_INVALID"
+    assert not isinstance(exc_info.value, ScheduleSolverLimitError)
+
+    class FakeUnknownSolver(FakeModelInvalidSolver):
+        def Solve(self, _model):
+            return cp_model.UNKNOWN
+
+        def StatusName(self, _status):
+            return "UNKNOWN"
+
+    monkeypatch.setattr(cp_model, "CpSolver", FakeUnknownSolver)
+    with pytest.raises(ScheduleSolverLimitError) as limit_info:
+        create_schedule(orders, operations, machines, START)
+    assert limit_info.value.status == "UNKNOWN"
+
+
+def test_schedule_accepts_feasible_status_and_checks_post_validation(monkeypatch):
+    from ortools.sat.python import cp_model
+
+    orders, operations, machines = scenario()
+    real_solver_cls = cp_model.CpSolver
+
+    class FeasibleStatusSolver(real_solver_cls):
+        def Solve(self, model):
+            status = super().Solve(model)
+            return cp_model.FEASIBLE if status == cp_model.OPTIMAL else status
+
+    monkeypatch.setattr(cp_model, "CpSolver", FeasibleStatusSolver)
+    schedule = create_schedule(orders, operations, machines, START)
+    assert len(schedule.assignments) == 3

@@ -1,6 +1,7 @@
 
 from collections import defaultdict
 from datetime import datetime, timezone
+from uuid import uuid4
 
 from optimization.resource_allocator import validate_allocation
 from optimization.scheduler import create_schedule
@@ -233,7 +234,7 @@ def replan_after_incident(
         total_delay += delay_minutes
 
     return ProductionSchedule(
-        schedule_id=f"{current_schedule.schedule_id}-REPLANNED",
+        schedule_id=f"SCHEDULE-REPLAN-{uuid4()}",
         assignments=all_assignments,
         total_delay_minutes=total_delay,
     )
