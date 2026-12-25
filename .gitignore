@@ -55,6 +55,7 @@ logs/
 # Databases
 *.sqlite
 *.sqlite3
+*.db
 
 # Frontend
 node_modules/
@@ -67,3 +68,5 @@ docker-compose.override.yml
 # Operating systems
 .DS_Store
 Thumbs.db
+# TypeScript build cache
+*.tsbuildinfo

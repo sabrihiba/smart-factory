@@ -1,7 +1,9 @@
 from datetime import timezone
 
+from optimization.resource_allocator import validate_allocation
 from optimization.scheduler import (
     InfeasibleScheduleError,
+    ScheduleSolverError,
     ScheduleSolverLimitError,
     create_schedule,
 )
@@ -50,11 +52,20 @@ class PlanningAgent:
                 start_time=start_time,
                 max_time_seconds=self.max_time_seconds,
             )
-        except (InfeasibleScheduleError, ScheduleSolverLimitError, ValueError) as exc:
+        except (
+            InfeasibleScheduleError,
+            ScheduleSolverLimitError,
+            ScheduleSolverError,
+            ValueError,
+        ) as exc:
             return self._impossible_proposal(
                 request,
                 [str(exc)],
             )
+
+        validation_errors = validate_allocation(schedule, operations, machines)
+        if validation_errors:
+            return self._impossible_proposal(request, validation_errors)
 
         return Proposal(
             request_id=request.request_id,

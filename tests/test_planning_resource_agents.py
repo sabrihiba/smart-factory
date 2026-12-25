@@ -173,3 +173,84 @@ def test_resource_agent_returns_impossibility_for_unknown_machine():
 
     assert proposal.feasible is False
     assert proposal.constraints_violated
+
+
+def test_resource_agent_validates_planning_agent_proposal():
+    machines, orders, operations, current = make_context()
+
+    proposal = PlanningAgent().propose(
+        make_request(),
+        orders,
+        operations,
+        machines,
+        current,
+    )
+
+    assert proposal.agent == AgentType.PLANNING
+    assert proposal.feasible is True
+    assert ResourceAgent().validate_proposal(
+        proposal,
+        machines,
+        operations,
+        current,
+    )
+
+
+def test_resource_agent_rejects_infeasible_or_empty_schedule_proposal():
+    machines, orders, operations, current = make_context()
+    request = make_request()
+
+    infeasible = PlanningAgent().propose(
+        request,
+        orders,
+        operations,
+        [m.model_copy(update={"status": MachineStatus.UNAVAILABLE}) for m in machines],
+        current,
+    )
+    assert infeasible.feasible is False
+    assert not ResourceAgent().validate_proposal(
+        infeasible,
+        machines,
+        operations,
+        current,
+    )
+
+
+def test_resource_agent_rejects_proposal_from_other_agent():
+    machines, orders, operations, current = make_context()
+
+    proposal = PlanningAgent().propose(
+        make_request(),
+        orders,
+        operations,
+        machines,
+        current,
+    ).model_copy(update={"agent": AgentType.SUPERVISION})
+
+    assert not ResourceAgent().validate_proposal(
+        proposal,
+        machines,
+        operations,
+        current,
+    )
+
+
+def test_resource_agent_rejects_feasible_proposal_without_schedule():
+    machines, orders, operations, current = make_context()
+
+    proposal = PlanningAgent().propose(
+        make_request(),
+        orders,
+        operations,
+        machines,
+        current,
+    ).model_copy(update={"proposed_schedule": None, "feasible": True})
+
+    assert proposal.feasible is True
+    assert proposal.proposed_schedule is None
+    assert not ResourceAgent().validate_proposal(
+        proposal,
+        machines,
+        operations,
+        current,
+    )

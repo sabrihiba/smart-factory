@@ -1,0 +1,30 @@
+# Docker Compose optionnel pour PostgreSQL local isolé (Scénario B).
+# Utilisation :
+#   docker compose -f docker-compose.yml -f docker-compose.postgres.yml up --build
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-smart_factory}
+      POSTGRES_USER: ${POSTGRES_USER:-smart_factory}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-smart_factory} -d $${POSTGRES_DB:-smart_factory}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://smart_factory:change_me_local_only@postgres:5432/smart_factory}
+      DATABASE_SCHEMA: ${DATABASE_SCHEMA:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
