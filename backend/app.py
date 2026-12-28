@@ -20,10 +20,12 @@ from prometheus_client import (
 )
 from pydantic import BaseModel, Field, field_validator
 
+from backend.approved import ApprovedWorkflowBridge, PublishApprovedRequest
 from backend.config import BackendSettings
 from backend.services import (
     EntityNotFoundError,
     FactoryStore,
+    ScheduleConflictError,
     ScheduleNotFoundError,
     SQLAlchemyFactoryStore,
     StoreIntegrityError,
@@ -344,6 +346,48 @@ async def optimize_schedule(payload: OptimizeScheduleRequest) -> ProductionSched
     return schedule
 
 
+@app.get("/api/schedules/current/version")
+def get_current_schedule_version() -> dict[str, str | int]:
+    if not isinstance(store, SQLAlchemyFactoryStore):
+        raise HTTPException(status_code=503, detail="Persistance SQL requise.")
+    try:
+        return store.get_current_schedule_version()
+    except ScheduleNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/schedules/approved", response_model=ProductionSchedule)
+async def publish_approved_schedule(payload: PublishApprovedRequest, request: Request):
+    """Publie une proposition issue d'un checkpoint LangGraph approuvé."""
+    bridge: ApprovedWorkflowBridge | None = getattr(
+        request.app.state, "approved_workflow_bridge", None
+    )
+    if bridge is None:
+        raise HTTPException(status_code=503, detail="Orchestrateur non raccordé.")
+    if not isinstance(store, SQLAlchemyFactoryStore):
+        raise HTTPException(status_code=503, detail="Persistance SQL requise.")
+    try:
+        schedule, decision, alert, proposal = await bridge.candidate(payload)
+        created = store.apply_approved_schedule(
+            schedule,
+            decision,
+            alert_id=alert.alert_id,
+            proposal_id=proposal.proposal_id,
+            parent_schedule_id=payload.expected_schedule_id,
+            expected_version=payload.expected_version,
+        )
+    except ScheduleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (ValueError, PermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except StoreIntegrityError as exc:
+        logger.exception("Échec de la publication du planning approuvé", exc_info=exc)
+        raise HTTPException(status_code=500, detail="Erreur de persistance.") from exc
+    if created:
+        await _publish_event("schedule_updated", schedule.model_dump(mode="json"))
+    return schedule
+
+
 @app.post("/api/incidents/replan", response_model=ProductionSchedule)
 async def replan(payload: ReplanScheduleRequest) -> ProductionSchedule:
     API_REQUESTS.labels(endpoint="incident-replan").inc()
@@ -364,9 +408,7 @@ async def replan(payload: ReplanScheduleRequest) -> ProductionSchedule:
                 completed_operation_ids=set(payload.completed_operation_ids),
                 now=payload.now,
             )
-            previous_by_op = {
-                a.operation_id: a for a in current_schedule.assignments
-            }
+            previous_by_op = {a.operation_id: a for a in current_schedule.assignments}
             reassigned_count = sum(
                 1
                 for a in schedule.assignments

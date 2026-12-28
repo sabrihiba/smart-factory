@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from backend.database import (
@@ -24,6 +24,7 @@ from backend.database import (
     create_session_factory,
 )
 from optimization.scheduler import create_schedule
+from shared.enums import DecisionStatus
 from shared.schemas import (
     AnomalyAlert,
     Decision,
@@ -46,6 +47,10 @@ class EntityNotFoundError(LookupError):
 
 class StoreIntegrityError(RuntimeError):
     """Erreur d'intégrité ou de persistance dans le stockage."""
+
+
+class ScheduleConflictError(ValueError):
+    """Le planning de référence a changé avant la publication."""
 
 
 class FactoryStore:
@@ -247,6 +252,12 @@ class SQLAlchemyFactoryStore:
                 "Erreur de persistance lors de la transaction."
             ) from exc
 
+    def _lock_schedule_writes(self, session) -> None:
+        if self.engine.dialect.name == "postgresql":
+            session.execute(text("SELECT pg_advisory_xact_lock(18762481)"))
+        elif self.engine.dialect.name == "sqlite":
+            session.execute(text("BEGIN IMMEDIATE"))
+
     def add_machine(self, machine: Machine) -> Machine:
         with self._session_factory() as session:
             existing = session.get(MachineRecord, machine.machine_id)
@@ -313,9 +324,7 @@ class SQLAlchemyFactoryStore:
                 raise EntityNotFoundError(
                     f"Commande introuvable : {operation.order_id}"
                 )
-            existing = session.get(
-                ProductionOperationRecord, operation.operation_id
-            )
+            existing = session.get(ProductionOperationRecord, operation.operation_id)
             payload = operation.model_dump(mode="json")
             if existing is None:
                 session.add(
@@ -366,13 +375,20 @@ class SQLAlchemyFactoryStore:
     def get_current_schedule(self) -> ProductionSchedule | None:
         with self._session_factory() as session:
             row = session.scalars(
-                select(ScheduleRecord)
-                .order_by(ScheduleRecord.version.desc())
-                .limit(1)
+                select(ScheduleRecord).order_by(ScheduleRecord.version.desc()).limit(1)
             ).first()
             if row is None:
                 return None
             return ProductionSchedule.model_validate(row.payload)
+
+    def get_current_schedule_version(self) -> dict[str, str | int]:
+        with self._session_factory() as session:
+            row = session.scalars(
+                select(ScheduleRecord).order_by(ScheduleRecord.version.desc()).limit(1)
+            ).first()
+            if row is None:
+                raise ScheduleNotFoundError("Aucun planning courant disponible.")
+            return {"schedule_id": row.schedule_id, "version": row.version}
 
     def set_current_schedule(
         self,
@@ -382,6 +398,7 @@ class SQLAlchemyFactoryStore:
         audit_context: dict[str, Any] | None = None,
     ) -> None:
         with self._session_factory() as session:
+            self._lock_schedule_writes(session)
             max_version = session.scalar(select(func.max(ScheduleRecord.version)))
             next_version = (max_version or 0) + 1
             session.add(
@@ -407,6 +424,102 @@ class SQLAlchemyFactoryStore:
                 audit_payload,
             )
             self._commit(session)
+
+    def apply_approved_schedule(
+        self,
+        schedule: ProductionSchedule,
+        decision: Decision,
+        *,
+        alert_id: str,
+        proposal_id: str,
+        parent_schedule_id: str,
+        expected_version: int,
+    ) -> bool:
+        """Publie une version et journalise la décision dans la transaction.
+
+        Le booléen indique si cette invocation a créé la version.
+        """
+        if not all((alert_id, proposal_id, parent_schedule_id)):
+            raise ValueError("Les références métier sont requises.")
+        if decision.status != DecisionStatus.APPROVED or not decision.approved_by:
+            raise ValueError("La décision doit être approuvée.")
+        if (
+            decision.alert_id != alert_id
+            or decision.selected_proposal_id != proposal_id
+        ):
+            raise ValueError("La décision ne correspond pas au planning.")
+        try:
+            with self._session_factory() as session, session.begin():
+                self._lock_schedule_writes(session)
+
+                prior = session.get(DecisionRecord, decision.decision_id)
+                if prior is not None:
+                    if (
+                        prior.payload.get("published_schedule_id")
+                        == schedule.schedule_id
+                    ):
+                        existing = session.get(ScheduleRecord, schedule.schedule_id)
+                        if (
+                            existing is not None
+                            and existing.payload == schedule.model_dump(mode="json")
+                        ):
+                            return False
+                    raise ScheduleConflictError(
+                        "Décision déjà utilisée avec un autre planning."
+                    )
+
+                current = session.scalars(
+                    select(ScheduleRecord)
+                    .order_by(ScheduleRecord.version.desc())
+                    .limit(1)
+                ).first()
+                if (
+                    current is None
+                    or current.schedule_id != parent_schedule_id
+                    or current.version != expected_version
+                ):
+                    raise ScheduleConflictError("Le planning courant a changé.")
+                if session.get(ScheduleRecord, schedule.schedule_id) is not None:
+                    raise ScheduleConflictError("Identifiant de planning déjà utilisé.")
+
+                version = current.version + 1
+                context = {
+                    "alert_id": alert_id,
+                    "decision_id": decision.decision_id,
+                    "proposal_id": proposal_id,
+                    "parent_schedule_id": parent_schedule_id,
+                    "version": version,
+                    "total_delay_minutes": schedule.total_delay_minutes,
+                    "simulated": True,
+                }
+                session.add(
+                    ScheduleRecord(
+                        schedule_id=schedule.schedule_id,
+                        version=version,
+                        reason="approved_proposal",
+                        payload=schedule.model_dump(mode="json"),
+                        total_delay_minutes=schedule.total_delay_minutes,
+                    )
+                )
+                session.add(
+                    DecisionRecord(
+                        decision_id=decision.decision_id,
+                        payload={
+                            **decision.model_dump(mode="json"),
+                            "published_schedule_id": schedule.schedule_id,
+                        },
+                    )
+                )
+                self._audit(
+                    session,
+                    "schedule",
+                    schedule.schedule_id,
+                    "approved_proposal",
+                    context,
+                )
+            return True
+        except (IntegrityError, SQLAlchemyError) as exc:
+            raise StoreIntegrityError("Publication du planning impossible.") from exc
 
     def require_current_schedule(self) -> ProductionSchedule:
         current = self.get_current_schedule()
